@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Two Leaves & a Bud · Mini Arcade</title>
+<link rel="stylesheet" href="../arcade.css">
+</head>
+<body data-scene="valley">
+<main class="game">
+  <a class="back" href="../?from=two-leaves">← Back to the valley</a>
+  <h1>Two Leaves & a Bud</h1>
+  <p class="sub">Didi Pema's tea garden</p>
+  <div class="hud"><div><span>Score</span><b id="score">0</b></div><div><span>Time</span><b id="time">75</b></div><div><span>Best</span><b id="best">0</b></div></div>
+  <div class="frame"><canvas id="c" width="880" height="560"></canvas></div>
+  <p class="hint">Pick only the perfect two leaves and a bud. Keys Q W E R / A S D F / Z X C V or tap a bush.</p>
+</main>
+<script src="../ambience.js"></script>
+<script>
+(() => {
+const GAME_ID = "two-leaves";
+const cv = document.getElementById("c"), g = cv.getContext("2d"), W = 880, H = 560, TAU = Math.PI * 2, SERIF = "Cinzel, Georgia, serif";
+const DPR = Math.min(2, devicePixelRatio || 1); cv.width = W * DPR; cv.height = H * DPR; g.scale(DPR, DPR);
+const $ = id => document.getElementById(id), BEST = "arcade-best-" + GAME_ID; $("best").textContent = localStorage.getItem(BEST) || 0;
+const circ = (x, y, r, c) => { g.beginPath(); g.arc(x, y, Math.max(0, r), 0, TAU); g.fillStyle = c; g.fill(); };
+const ell = (x, y, rx, ry, c, rot = 0) => { g.beginPath(); g.ellipse(x, y, Math.abs(rx), Math.abs(ry), rot, 0, TAU); g.fillStyle = c; g.fill(); };
+const rect = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+const poly = (p, c) => { g.beginPath(); p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fillStyle = c; g.fill(); };
+const line = (x1, y1, x2, y2, c, w = 1) => { g.strokeStyle = c; g.lineWidth = w; g.lineCap = "round"; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); };
+const lin = (x1, y1, x2, y2, s) => { const r = g.createLinearGradient(x1, y1, x2, y2); s.forEach(([o, c]) => r.addColorStop(o, c)); return r; };
+const rad = (x, y, r0, r1, s) => { const r = g.createRadialGradient(x, y, r0, x, y, r1); s.forEach(([o, c]) => r.addColorStop(o, c)); return r; };
+const glow = (x, y, r, c, a = 1) => { g.save(); g.globalCompositeOperation = "lighter"; g.globalAlpha = Math.max(0, Math.min(1, a)); g.fillStyle = rad(x, y, 0, r, [[0, c], [1, "rgba(0,0,0,0)"]]); g.fillRect(x - r, y - r, r * 2, r * 2); g.restore(); };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+let ac = null; const au = () => { if (!ac) try { ac = new AudioContext(); } catch (e) {} };
+function tone(f, d = .2, type = "sine", v = .05, delay = 0) { if (!ac) return; const t0 = ac.currentTime + delay, o = ac.createOscillator(), gn = ac.createGain(); o.type = type; o.frequency.value = f; gn.gain.setValueAtTime(0, t0); gn.gain.linearRampToValueAtTime(v, t0 + .01); gn.gain.exponentialRampToValueAtTime(.0001, t0 + d); o.connect(gn).connect(ac.destination); o.start(t0); o.stop(t0 + d + .05); }
+let pops = []; const pop = (x, y, s, c = "#fff", t = 1.2) => pops.push({ x, y, s, c, t });
+function drawPops(dt) { pops.forEach(p => { p.t -= dt; p.y -= 26 * dt; g.globalAlpha = clamp(p.t * 2, 0, 1); g.font = `900 19px ${SERIF}`; g.textAlign = "center"; g.textBaseline = "alphabetic"; g.strokeStyle = "rgba(0,0,0,.65)"; g.lineWidth = 4; g.strokeText(p.s, p.x, p.y); g.fillStyle = p.c; g.fillText(p.s, p.x, p.y); g.globalAlpha = 1; }); pops = pops.filter(p => p.t > 0); }
+function overlay(title, lines, prompt, tint = "rgba(15,6,4,.72)") { g.fillStyle = tint; g.fillRect(0, 0, W, H); g.textAlign = "center"; g.textBaseline = "alphabetic"; g.fillStyle = "#f3c969"; g.font = `900 44px ${SERIF}`; g.fillText(title, W / 2, 200); g.fillStyle = "#f5e8cc"; g.font = `500 20px Georgia, serif`; lines.forEach((l, i) => g.fillText(l, W / 2, 250 + i * 30)); g.fillStyle = "#fff"; g.font = `700 16px ${SERIF}`; g.fillText(prompt, W / 2, 350); }
+function saveBest(s) { const b = +localStorage.getItem(BEST) || 0; if (s > b) { localStorage.setItem(BEST, s); $("best").textContent = s; } }
+function hudSet(k, v) { const e = $(k); if (e) e.textContent = v; }
+function bar(x, y, w, h, f, c, label) { rect(x, y, w, h, "rgba(0,0,0,.5)"); rect(x, y, w * clamp(f, 0, 1), h, c); g.strokeStyle = "rgba(255,255,255,.35)"; g.lineWidth = 1; g.strokeRect(x + .5, y + .5, w - 1, h - 1); if (label) { g.fillStyle = "#fff"; g.font = `700 11px ${SERIF}`; g.textAlign = "left"; g.fillText(label, x, y - 5); } }
+const toXY = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height]; };
+function run(update, draw) { let last = performance.now(); const f = now => { const dt = clamp((now - last) / 1000, 0, .05); last = now; update(dt); draw(dt); requestAnimationFrame(f); }; requestAnimationFrame(f); }
+
+// pluck only "two leaves and a bud" from the tea bushes
+const COLS = 4, ROWS = 3, KEYS = ["q", "w", "e", "r", "a", "s", "d", "f", "z", "x", "c", "v"];
+const BX = i => 150 + (i % COLS) * 194, BY = i => 190 + Math.floor(i / COLS) * 120;
+let state = "ready", T = 0, time, score, combo, strikes, sprigs, spawnT, basket, flies;
+function reset() { time = 75; score = 0; combo = 0; strikes = 3; sprigs = Array(12).fill(null); spawnT = .5; basket = 0; flies = []; hud(); }
+function hud() { hudSet("score", score); hudSet("time", Math.ceil(time) + "s"); }
+function start() { reset(); state = "play"; }
+function spawn() { const free = sprigs.map((s, i) => s ? -1 : i).filter(i => i >= 0); if (!free.length) return; const i = free[Math.floor(Math.random() * free.length)], r = Math.random();
+  const kind = r < .45 ? "good" : r < .63 ? "old" : r < .8 ? "young" : r < .92 ? "bitten" : "golden"; sprigs[i] = { kind, t: 0, life: Math.max(1.1, 2.4 - (75 - time) / 60), out: 0 }; }
+function pick(i) { au(); if (state !== "play") return start(); const s = sprigs[i]; if (!s || s.out) return; s.out = .01;
+  if (s.kind === "good" || s.kind === "golden") { combo++; const pts = (s.kind === "golden" ? 50 : 10) * (1 + Math.floor(combo / 5)); score += pts; basket++; if (s.kind === "golden") time += 3; pop(BX(i), BY(i) - 60, (s.kind === "golden" ? "GOLDEN TIP! +" : "+") + pts, s.kind === "golden" ? "#fde047" : "#bbf7d0"); tone(660 + Math.min(combo, 12) * 40, .12, "triangle", .04); flies.push({ x: BX(i), y: BY(i) - 40, t: 0 }); }
+  else { combo = 0; strikes--; pop(BX(i), BY(i) - 60, { old: "TOO OLD!", young: "TOO YOUNG!", bitten: "BUG-BITTEN!" }[s.kind], "#fca5a5"); tone(150, .3, "sawtooth", .05); if (strikes <= 0) end(); }
+  hud(); }
+function end() { state = "over"; saveBest(score); }
+function update(dt) { T += dt; if (state !== "play") return; time -= dt; if (time <= 0) { time = 0; end(); }
+  spawnT -= dt; if (spawnT < 0) { spawn(); spawnT = Math.max(.25, .7 - (75 - time) / 200); }
+  sprigs.forEach((s, i) => { if (!s) return; if (s.out) { s.out += dt; if (s.out > .35) sprigs[i] = null; return; } s.t += dt; if (s.t > s.life) { if (s.kind === "good" && combo > 3) pop(BX(i), BY(i) - 60, "WILTED", "#d6b47a", .8); if (s.kind === "good") combo = 0; sprigs[i] = null; } });
+  flies.forEach(f => f.t += dt * 1.6); flies = flies.filter(f => f.t < 1); hud(); }
+function leaf(x, y, len, ang, c, hole) { g.save(); g.translate(x, y); g.rotate(ang); g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(len * .5, -len * .35, len, 0); g.quadraticCurveTo(len * .5, len * .35, 0, 0); g.fillStyle = c; g.fill(); line(0, 0, len * .9, 0, "rgba(0,60,0,.4)", 1); if (hole) { circ(len * .5, -2, 3, "#2d5a27"); circ(len * .7, 3, 2, "#2d5a27"); } g.restore(); }
+function sprig(x, y, s) { const k = s.kind, grow = Math.min(1, s.t * 6) * (s.out ? 1 - s.out / .35 : 1), yy = y - 30 * grow + (s.out ? -s.out * 120 : 0), warn = !s.out && s.t > s.life * .7;
+  g.globalAlpha = warn ? .5 + .5 * Math.sin(T * 30) : 1; line(x, y, x, yy - 10, "#5a7a2a", 3);
+  if (k === "good" || k === "golden") { const c = k === "golden" ? "#fbbf24" : "#4ade80"; leaf(x, yy + 4, 26, -2.6, c); leaf(x, yy + 4, 26, -.5, c); g.beginPath(); g.ellipse(x, yy - 16, 5, 13, 0, 0, TAU); g.fillStyle = k === "golden" ? "#fde68a" : "#bef264"; g.fill(); if (k === "golden") glow(x, yy - 10, 40, "rgba(253,224,71,.8)", .6); }
+  else if (k === "old") { leaf(x, yy + 8, 34, -2.7, "#166534"); leaf(x, yy + 8, 34, -.45, "#166534"); leaf(x, yy - 4, 30, -2.2, "#14532d"); leaf(x, yy - 4, 30, -.9, "#14532d"); }
+  else if (k === "young") { g.beginPath(); g.ellipse(x, yy - 6, 4, 10, 0, 0, TAU); g.fillStyle = "#d9f99d"; g.fill(); }
+  else { leaf(x, yy + 4, 26, -2.6, "#65a30d", 1); leaf(x, yy + 4, 26, -.5, "#65a30d", 1); g.beginPath(); g.ellipse(x, yy - 14, 5, 12, 0, 0, TAU); g.fillStyle = "#a3e635"; g.fill(); for (let k2 = 0; k2 < 4; k2++) circ(x + 14 + k2 * 5, yy - 2 + Math.sin(T * 8 + k2) * 1.5, 3, "#a16207"); circ(x + 34, yy - 2, 3.4, "#78350f"); }
+  g.globalAlpha = 1; }
+function draw(dt) {
+  g.fillStyle = lin(0, 0, 0, H, [[0, "#9ed4f2"], [.35, "#d8eccf"], [1, "#8ac46a"]]); g.fillRect(0, 0, W, H);
+  g.fillStyle = "#b5d3a0"; g.beginPath(); g.moveTo(0, 130); for (let x = 0; x <= W; x += 20) g.lineTo(x, 120 - 50 * Math.sin(x / 140 + 1)); g.lineTo(W, H); g.lineTo(0, H); g.fill();
+  for (let r = 0; r < 6; r++) { g.strokeStyle = "rgba(60,120,50,.35)"; g.lineWidth = 14; g.beginPath(); for (let x = 0; x <= W; x += 20) g[x ? "lineTo" : "moveTo"](x, 150 + r * 16 - 50 * Math.sin(x / 140 + 1) * (1 - r / 7)); g.stroke(); }
+  // tea bushes
+  for (let i = 0; i < 12; i++) { const x = BX(i), y = BY(i);
+    ell(x, y + 30, 70, 12, "rgba(0,0,0,.2)"); [[-40, 12, 34], [40, 12, 34], [0, 0, 44], [-20, -8, 30], [22, -6, 30]].forEach(([a, b, r], k) => circ(x + a, y + b, r, k % 2 ? "#2f7a2c" : "#3a8f35"));
+    for (let k = 0; k < 7; k++) circ(x - 40 + k * 13, y - 10 + (k % 2) * 8, 6, "rgba(160,230,120,.35)");
+    g.fillStyle = "rgba(0,0,0,.45)"; g.font = `700 11px ${SERIF}`; g.textAlign = "center"; g.fillText(KEYS[i].toUpperCase(), x, y + 40);
+    if (sprigs[i]) sprig(x, y - 30, sprigs[i]); }
+  flies.forEach(f => { const x = BX(0) + (60 - BX(0)) * f.t, y = f.y + (510 - f.y) * f.t - Math.sin(f.t * Math.PI) * 80; leaf(x, y, 14, -1, "#4ade80"); });
+  // basket and Didi Pema's frowns
+  ell(60, 515, 46, 14, "#7a5a2a"); g.fillStyle = "#a07a40"; g.beginPath(); g.moveTo(16, 470); g.lineTo(104, 470); g.lineTo(96, 520); g.lineTo(24, 520); g.fill(); for (let k = 0; k < 5; k++) line(20 + k * 4, 478 + k * 9, 100 - k * 4, 478 + k * 9, "#7a5a2a", 2);
+  ell(60, 470, 44, 10, "#4ade80"); g.fillStyle = "#fff"; g.font = `900 14px ${SERIF}`; g.textAlign = "center"; g.fillText(basket, 60, 500);
+  g.textAlign = "left"; g.fillStyle = "#1f2937"; g.font = `700 12px ${SERIF}`; g.fillText("CHANCES", 740, 30); for (let k = 0; k < 3; k++) leaf(744 + k * 34, 46, 24, 0, k < strikes ? "#22c55e" : "rgba(0,0,0,.2)");
+  if (combo >= 5) { g.fillStyle = "#14532d"; g.font = `900 18px ${SERIF}`; g.textAlign = "center"; g.fillText(`QUICK FINGERS ×${1 + Math.floor(combo / 5)}`, W / 2, 40); }
+  // legend
+  g.textAlign = "left"; g.fillStyle = "#1f2937"; g.font = `700 11px ${SERIF}`; g.fillText("PICK: TWO LEAVES + A BUD   ·   GOLDEN TIP = BONUS   ·   SKIP: OLD, TOO YOUNG, BUG-BITTEN", 150, 548);
+  drawPops(dt);
+  if (state === "ready") overlay("TWO LEAVES", ["Pick only the sprigs with two leaves and a bud.", "Old, too young or bug-bitten sprigs cost you a chance."], "PRESS SPACE OR TAP TO START PICKING", "rgba(10,40,20,.6)");
+  if (state === "over") overlay("BASKET FULL", [`Score ${score}  ·  Sprigs picked ${basket}`], "PRESS SPACE OR TAP TO PICK AGAIN", "rgba(10,40,20,.6)");
+}
+reset(); run(update, draw);
+addEventListener("keydown", e => { au(); if (e.key === " ") { e.preventDefault(); if (state !== "play") start(); return; } const i = KEYS.indexOf(e.key.toLowerCase()); if (i >= 0) pick(i); });
+cv.addEventListener("pointerdown", e => { au(); if (state !== "play") return start(); const [x, y] = toXY(e); let bi = -1, bd = 1e9; for (let i = 0; i < 12; i++) { const d = Math.hypot(x - BX(i), y - (BY(i) - 30)); if (d < bd) { bd = d; bi = i; } } if (bd < 80) pick(bi); });
+
+})();
+</script>
+</body>
+</html>

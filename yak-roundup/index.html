@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Yak Round-Up · Mini Arcade</title>
+<link rel="stylesheet" href="../arcade.css">
+</head>
+<body data-scene="snow">
+<main class="game">
+  <a class="back" href="../?from=yak-roundup">← Back to the valley</a>
+  <h1>Yak Round-Up</h1>
+  <p class="sub">Dorje's dog on the high pasture</p>
+  <div class="hud"><div><span>Score</span><b id="score">0</b></div><div><span>Round</span><b id="round">1</b></div><div><span>Best</span><b id="best">0</b></div></div>
+  <div class="frame"><canvas id="c" width="880" height="560"></canvas></div>
+  <p class="hint">Move your dog with the mouse, a finger or the arrows. Space barks. Pen every yak.</p>
+</main>
+<script src="../ambience.js"></script>
+<script>
+(() => {
+const GAME_ID = "yak-roundup";
+const cv = document.getElementById("c"), g = cv.getContext("2d"), W = 880, H = 560, TAU = Math.PI * 2, SERIF = "Cinzel, Georgia, serif";
+const DPR = Math.min(2, devicePixelRatio || 1); cv.width = W * DPR; cv.height = H * DPR; g.scale(DPR, DPR);
+const $ = id => document.getElementById(id), BEST = "arcade-best-" + GAME_ID; $("best").textContent = localStorage.getItem(BEST) || 0;
+const circ = (x, y, r, c) => { g.beginPath(); g.arc(x, y, Math.max(0, r), 0, TAU); g.fillStyle = c; g.fill(); };
+const ell = (x, y, rx, ry, c, rot = 0) => { g.beginPath(); g.ellipse(x, y, Math.abs(rx), Math.abs(ry), rot, 0, TAU); g.fillStyle = c; g.fill(); };
+const rect = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+const poly = (p, c) => { g.beginPath(); p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fillStyle = c; g.fill(); };
+const line = (x1, y1, x2, y2, c, w = 1) => { g.strokeStyle = c; g.lineWidth = w; g.lineCap = "round"; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); };
+const lin = (x1, y1, x2, y2, s) => { const r = g.createLinearGradient(x1, y1, x2, y2); s.forEach(([o, c]) => r.addColorStop(o, c)); return r; };
+const rad = (x, y, r0, r1, s) => { const r = g.createRadialGradient(x, y, r0, x, y, r1); s.forEach(([o, c]) => r.addColorStop(o, c)); return r; };
+const glow = (x, y, r, c, a = 1) => { g.save(); g.globalCompositeOperation = "lighter"; g.globalAlpha = Math.max(0, Math.min(1, a)); g.fillStyle = rad(x, y, 0, r, [[0, c], [1, "rgba(0,0,0,0)"]]); g.fillRect(x - r, y - r, r * 2, r * 2); g.restore(); };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+let ac = null; const au = () => { if (!ac) try { ac = new AudioContext(); } catch (e) {} };
+function tone(f, d = .2, type = "sine", v = .05, delay = 0) { if (!ac) return; const t0 = ac.currentTime + delay, o = ac.createOscillator(), gn = ac.createGain(); o.type = type; o.frequency.value = f; gn.gain.setValueAtTime(0, t0); gn.gain.linearRampToValueAtTime(v, t0 + .01); gn.gain.exponentialRampToValueAtTime(.0001, t0 + d); o.connect(gn).connect(ac.destination); o.start(t0); o.stop(t0 + d + .05); }
+let pops = []; const pop = (x, y, s, c = "#fff", t = 1.2) => pops.push({ x, y, s, c, t });
+function drawPops(dt) { pops.forEach(p => { p.t -= dt; p.y -= 26 * dt; g.globalAlpha = clamp(p.t * 2, 0, 1); g.font = `900 19px ${SERIF}`; g.textAlign = "center"; g.textBaseline = "alphabetic"; g.strokeStyle = "rgba(0,0,0,.65)"; g.lineWidth = 4; g.strokeText(p.s, p.x, p.y); g.fillStyle = p.c; g.fillText(p.s, p.x, p.y); g.globalAlpha = 1; }); pops = pops.filter(p => p.t > 0); }
+function overlay(title, lines, prompt, tint = "rgba(15,6,4,.72)") { g.fillStyle = tint; g.fillRect(0, 0, W, H); g.textAlign = "center"; g.textBaseline = "alphabetic"; g.fillStyle = "#f3c969"; g.font = `900 44px ${SERIF}`; g.fillText(title, W / 2, 200); g.fillStyle = "#f5e8cc"; g.font = `500 20px Georgia, serif`; lines.forEach((l, i) => g.fillText(l, W / 2, 250 + i * 30)); g.fillStyle = "#fff"; g.font = `700 16px ${SERIF}`; g.fillText(prompt, W / 2, 350); }
+function saveBest(s) { const b = +localStorage.getItem(BEST) || 0; if (s > b) { localStorage.setItem(BEST, s); $("best").textContent = s; } }
+function hudSet(k, v) { const e = $(k); if (e) e.textContent = v; }
+function bar(x, y, w, h, f, c, label) { rect(x, y, w, h, "rgba(0,0,0,.5)"); rect(x, y, w * clamp(f, 0, 1), h, c); g.strokeStyle = "rgba(255,255,255,.35)"; g.lineWidth = 1; g.strokeRect(x + .5, y + .5, w - 1, h - 1); if (label) { g.fillStyle = "#fff"; g.font = `700 11px ${SERIF}`; g.textAlign = "left"; g.fillText(label, x, y - 5); } }
+const toXY = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height]; };
+function run(update, draw) { let last = performance.now(); const f = now => { const dt = clamp((now - last) / 1000, 0, .05); last = now; update(dt); draw(dt); requestAnimationFrame(f); }; requestAnimationFrame(f); }
+
+// herd the yaks into the stone pen with your dog
+const PEN = { x: 720, y: 400, r: 80, gap: [Math.PI * .85, Math.PI * 1.25] };
+let state = "ready", T = 0, dog, yaks, round, time, score, lost, keys = {}, target, leopard, leoT, barkT, rings;
+function inPen(y) { return Math.hypot(y.x - PEN.x, y.y - PEN.y) < PEN.r - 14; }
+function reset() { round = 1; score = 0; lost = 0; setup(); }
+function setup() { dog = { x: 120, y: 280, vx: 0, vy: 0 }; target = null; yaks = Array.from({ length: 4 + round }, () => ({ x: 160 + Math.random() * 380, y: 120 + Math.random() * 340, vx: 0, vy: 0, p: Math.random() * 6, penned: 0, fall: 0 })); time = 50 + round * 6; leopard = null; leoT = 14; barkT = 0; rings = []; hud(); }
+function hud() { hudSet("score", score); hudSet("round", round); }
+function start() { reset(); state = "play"; }
+function bark() { if (barkT > 0) return; barkT = 1.2; rings.push({ x: dog.x, y: dog.y, r: 10 }); tone(320, .08, "square", .05); tone(260, .1, "square", .05, .1); }
+function update(dt) { T += dt; if (state !== "play") return; time -= dt; barkT -= dt;
+  let ix = 0, iy = 0; if (keys.arrowleft || keys.a) ix--; if (keys.arrowright || keys.d) ix++; if (keys.arrowup || keys.w) iy--; if (keys.arrowdown || keys.s) iy++;
+  if (target) { const dx = target[0] - dog.x, dy = target[1] - dog.y, d = Math.hypot(dx, dy); if (d > 6) { ix = dx / d; iy = dy / d; } }
+  const n = Math.hypot(ix, iy) || 1; dog.vx += (ix / n * 330 - dog.vx) * Math.min(1, dt * 8); dog.vy += (iy / n * 330 - dog.vy) * Math.min(1, dt * 8); dog.x = clamp(dog.x + dog.vx * dt, 10, W - 10); dog.y = clamp(dog.y + dog.vy * dt, 70, H - 10);
+  rings.forEach(r => r.r += 300 * dt); rings = rings.filter(r => r.r < 180);
+  yaks.forEach((y, i) => { if (y.fall) { y.fall += dt; return; }
+    let fx = Math.cos(T * .4 + y.p) * 10, fy = Math.sin(T * .3 + y.p) * 10;
+    const dd = Math.hypot(y.x - dog.x, y.y - dog.y); if (dd < 110) { fx += (y.x - dog.x) / dd * (110 - dd) * 2.6; fy += (y.y - dog.y) / dd * (110 - dd) * 2.6; }
+    rings.forEach(r => { const d = Math.hypot(y.x - r.x, y.y - r.y); if (Math.abs(d - r.r) < 30) { fx += (y.x - r.x) / d * 260; fy += (y.y - r.y) / d * 260; } });
+    if (leopard) { const d = Math.hypot(y.x - leopard.x, y.y - leopard.y); if (d < 160) { fx += (y.x - leopard.x) / d * 200; fy += (y.y - leopard.y) / d * 200; } }
+    yaks.forEach((o, j) => { if (i === j) return; const d = Math.hypot(y.x - o.x, y.y - o.y); if (d < 34 && d > 0) { fx += (y.x - o.x) / d * 80; fy += (y.y - o.y) / d * 80; } });
+    // pen walls: can only enter through the gap
+    const pd = Math.hypot(y.x - PEN.x, y.y - PEN.y), pa = (Math.atan2(y.y - PEN.y, y.x - PEN.x) + TAU) % TAU, ingap = pa > PEN.gap[0] && pa < PEN.gap[1];
+    y.vx += (fx - y.vx) * Math.min(1, dt * 2.5); y.vy += (fy - y.vy) * Math.min(1, dt * 2.5);
+    let nx = y.x + y.vx * dt, ny = y.y + y.vy * dt; const nd = Math.hypot(nx - PEN.x, ny - PEN.y);
+    if (!ingap && ((pd >= PEN.r && nd < PEN.r) || (pd <= PEN.r && nd > PEN.r))) { nx = y.x; ny = y.y; y.vx *= -.3; y.vy *= -.3; }
+    y.x = clamp(nx, 14, W - 14); y.y = Math.min(H - 14, ny);
+    if (y.y < 66) { y.fall = .01; lost++; pop(y.x, 90, "A YAK FELL INTO THE CREVASSE!", "#fca5a5"); tone(100, .6, "sawtooth", .05); }
+    const was = y.penned; y.penned = inPen(y); if (y.penned && !was) tone(523, .15, "triangle", .04); });
+  yaks = yaks.filter(y => y.fall < 1.2);
+  leoT -= dt; if (!leopard && leoT < 0) { leopard = { x: -40, y: 140 + Math.random() * 300, t: 0 }; pop(W / 2, 110, "SNOW LEOPARD!", "#fde68a"); }
+  if (leopard) { leopard.t += dt; leopard.x += 120 * dt; leopard.y += Math.sin(leopard.t * 2) * 40 * dt; if (Math.hypot(leopard.x - dog.x, leopard.y - dog.y) < 120 && barkT > .9) { leopard.x -= 400 * dt; } if (leopard.x > W + 60) { leopard = null; leoT = 14 + Math.random() * 8; } }
+  const free = yaks.filter(y => !y.fall && !y.penned).length;
+  if (free === 0) { const pen = yaks.filter(y => y.penned).length, pts = pen * 50 + Math.ceil(time) * 5; score += pts; pop(W / 2, 260, `ALL HOME!  +${pts}`, "#fde047", 2); [523, 659, 784, 1046].forEach((n, k) => tone(n, .3, "triangle", .05, k * .08)); round++; setup(); }
+  if (time <= 0) { score += yaks.filter(y => y.penned).length * 50; state = "over"; saveBest(score); }
+  hud(); }
+function yak(y) { const a = Math.atan2(y.vy, y.vx), s = y.fall ? Math.max(0, 1 - y.fall) : 1; g.save(); g.translate(y.x, y.y); g.scale(s, s); ell(0, 8, 20, 7, "rgba(0,0,0,.2)"); g.rotate(Math.abs(y.vx) > 4 ? (y.vx > 0 ? 0 : Math.PI) * 0 : 0); const f = y.vx < 0 ? -1 : 1; g.scale(f, 1);
+  ell(0, 0, 20, 13, "#3a2618"); for (let k = -3; k <= 3; k++) line(k * 5, 6, k * 5 + Math.sin(T * 6 + k) , 15, "#2a1a10", 3); circ(18, -6, 9, "#2a1a10"); poly([[20, -14], [30, -22], [24, -10]], "#f5f0e1"); poly([[14, -14], [8, -24], [12, -10]], "#f5f0e1"); circ(22, -6, 1.6, "#fff");
+  if (y.penned) circ(-6, -14, 4, "#fde047"); g.restore(); }
+function draw(dt) {
+  g.fillStyle = lin(0, 0, 0, H, [[0, "#e8f0f8"], [1, "#c9dccf"]]); g.fillRect(0, 0, W, H);
+  for (let i = 0; i < 60; i++) { const x = (i * 137) % W, y = 80 + (i * 89) % (H - 80); ell(x, y, 10, 4, "rgba(110,150,90,.35)"); }
+  // crevasse along the top
+  g.fillStyle = "#1e3a5f"; g.beginPath(); g.moveTo(0, 0); for (let x = 0; x <= W; x += 20) g.lineTo(x, 60 + Math.sin(x / 40) * 6); g.lineTo(W, 0); g.fill(); g.fillStyle = "#fff"; g.beginPath(); g.moveTo(0, 60); for (let x = 0; x <= W; x += 20) g.lineTo(x, 60 + Math.sin(x / 40) * 6); g.lineTo(W, 74); g.lineTo(0, 74); g.fill();
+  g.fillStyle = "#1e3a5f"; g.font = `700 11px ${SERIF}`; g.textAlign = "center"; g.fillText("CREVASSE: KEEP THE YAKS AWAY", W / 2, 30);
+  // stone pen
+  for (let a = 0; a < TAU; a += .12) { if (a > PEN.gap[0] && a < PEN.gap[1]) continue; const x = PEN.x + Math.cos(a) * PEN.r, y = PEN.y + Math.sin(a) * PEN.r; circ(x, y, 9, a * 7 % 2 > 1 ? "#9a948c" : "#a8a29e"); }
+  g.fillStyle = "#57534e"; g.font = `700 12px ${SERIF}`; g.fillText("PEN", PEN.x, PEN.y + 4);
+  rings.forEach(r => { g.strokeStyle = `rgba(255,255,255,${1 - r.r / 180})`; g.lineWidth = 3; g.beginPath(); g.arc(r.x, r.y, r.r, 0, TAU); g.stroke(); });
+  yaks.forEach(yak);
+  if (leopard) { g.save(); g.translate(leopard.x, leopard.y); ell(0, 0, 26, 10, "#e5e7eb"); for (let k = 0; k < 8; k++) circ(-18 + k * 5, -2 + (k % 2) * 4, 2, "#4b5563"); circ(24, -4, 8, "#e5e7eb"); g.strokeStyle = "#e5e7eb"; g.lineWidth = 6; g.beginPath(); g.moveTo(-24, 0); g.quadraticCurveTo(-44, -10 + Math.sin(T * 8) * 6, -50, -20); g.stroke(); g.restore(); }
+  // the dog
+  g.save(); g.translate(dog.x, dog.y); const f = dog.vx < 0 ? -1 : 1; g.scale(f, 1); ell(0, 7, 14, 5, "rgba(0,0,0,.2)"); ell(0, 0, 13, 7, "#d97706"); circ(12, -5, 6, "#d97706"); poly([[10, -10], [12, -16], [15, -10]], "#92400e"); circ(14, -6, 1.3, "#111"); line(-12, -2, -18, -8 + Math.sin(T * 20) * 3, "#d97706", 3); for (const k of [-6, 6]) line(k, 4, k + Math.sin(T * 20 + k) * 3, 11, "#92400e", 3); g.restore();
+  bar(20, 100, 150, 10, time / (50 + round * 6), time > 10 ? "#38bdf8" : "#ef4444", "TIME");
+  g.fillStyle = "#1f2937"; g.font = `700 12px ${SERIF}`; g.textAlign = "left"; g.fillText(`PENNED ${yaks.filter(y => y.penned).length} / ${yaks.length}`, 20, 132);
+  drawPops(dt);
+  if (state === "ready") overlay("YAK ROUND-UP", ["Run your dog with the mouse, a finger or the arrow keys. Yaks run away from it.", "Space barks to push them harder. Get every yak into the pen."], "PRESS SPACE OR TAP TO START", "rgba(20,40,60,.55)");
+  if (state === "over") overlay("NIGHT FALLS ON THE PASTURE", [`Score ${score}  ·  Reached round ${round}`], "PRESS SPACE OR TAP TO HERD AGAIN", "rgba(20,40,60,.55)");
+}
+reset(); run(update, draw);
+addEventListener("keydown", e => { if (e.key.startsWith("Arrow") || e.key === " ") e.preventDefault(); au(); keys[e.key.toLowerCase()] = true; if (e.key === " ") { if (state !== "play") { if (!e.repeat) start(); } else bark(); } });
+addEventListener("keyup", e => keys[e.key.toLowerCase()] = false);
+let down = false;
+cv.addEventListener("pointerdown", e => { au(); if (state !== "play") return start(); down = true; target = toXY(e); bark(); });
+cv.addEventListener("pointermove", e => { if (state === "play" && (down || e.pointerType === "mouse")) target = toXY(e); });
+["pointerup", "pointercancel"].forEach(ev => cv.addEventListener(ev, e => { down = false; if (e.pointerType !== "mouse") target = null; }));
+
+})();
+</script>
+</body>
+</html>

@@ -1,25 +1,92 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Mini Arcade · The Old Valley</title>
-  <meta name="description" content="Walk through a medieval Nepali town square at dusk and step into seven original games, by Bibhushit Dhungana.">
-  <link rel="stylesheet" href="arcade.css">
-  <style>
-    body { padding: 10px; display: flex; flex-direction: column; align-items: center; gap: 10px; background: #0d0507; }
-    #world { width: min(100%, calc((100vh - 120px) * 16 / 9), 1600px); aspect-ratio: 16 / 9; display: block; border-radius: 10px;
-      box-shadow: 0 0 0 2px #c08a2a, 0 0 0 6px #2a1206, 0 24px 80px rgba(0,0,0,.8), 0 0 120px rgba(245,158,11,.15); }
-    .controls { display: grid; grid-template-columns: repeat(3, 56px); gap: 6px; }
-    .controls button { height: 50px; font-size: 1rem; padding: 0; }
-    #quick { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
-    #quick button { background: rgba(20,8,8,.7); font-size: .66rem; }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Mini Arcade · The Old Valley</title>
+<meta name="description" content="Explore a cartoon 3D Nepali valley of hills, rivers and temples, and step into fifteen original arcade games. By Bibhushit Dhungana.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; overflow: hidden; background: #120a08; color: #fff; font-family: "Press Start 2P", monospace; -webkit-user-select: none; user-select: none; }
+  #world { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; touch-action: none; cursor: grab; }
+  #world:active { cursor: grabbing; }
+  #ui { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+  .px { border: 4px solid #1a0e08; box-shadow: inset 0 0 0 3px #f3c969, inset 0 0 0 6px #1a0e08, 6px 6px 0 rgba(0,0,0,.45); background: #2a160c; image-rendering: pixelated; }
+  .label { position: absolute; left: 0; top: 0; pointer-events: auto; cursor: pointer; text-align: center; white-space: nowrap; padding: 7px 10px 6px; transform-origin: 50% 100%;
+    background: #1d1009; border: 3px solid #000; box-shadow: inset 0 0 0 2px #c08a2a, 4px 4px 0 rgba(0,0,0,.5); }
+  .label b { display: block; font-size: 11px; font-weight: normal; text-shadow: 2px 2px 0 #000; letter-spacing: 1px; }
+  .label i { display: block; font-style: normal; font-size: 7px; color: #d6b47a; margin-top: 5px; }
+  .label.new::after { content: "NEW"; position: absolute; top: -10px; right: -12px; font-size: 7px; background: #dc2626; color: #fff; padding: 3px 4px; border: 2px solid #000; }
+  .label.hot { box-shadow: inset 0 0 0 2px #fff, 0 0 0 3px #f3c969, 4px 4px 0 rgba(0,0,0,.5); animation: bob .6s steps(2) infinite; }
+  @keyframes bob { 50% { margin-top: -4px; } }
+  .label::before { content: ""; position: absolute; left: 50%; bottom: -9px; margin-left: -6px; border: 6px solid transparent; border-top-color: #000; }
+  #dialog { position: fixed; left: 50%; bottom: 22px; width: min(760px, calc(100vw - 24px)); transform: translate(-50%, 140%); transition: transform .25s steps(5); padding: 18px 20px 16px; pointer-events: auto; z-index: 5; }
+  #dialog.on { transform: translate(-50%, 0); }
+  #dialog .who { display: inline-block; font-size: 10px; color: #2a160c; background: #f3c969; padding: 6px 9px; position: absolute; top: -16px; left: 18px; border: 3px solid #1a0e08; }
+  #dialog .text { font-size: 12px; line-height: 2; color: #fff7e0; min-height: 50px; margin-top: 4px; }
+  #dialog .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; flex-wrap: wrap; }
+  #dialog .game { font-size: 12px; text-shadow: 2px 2px 0 #000; }
+  #dialog .best { font-size: 8px; color: #d6b47a; margin-left: 10px; }
+  #dialog button, .btn { font-family: inherit; font-size: 10px; color: #2a160c; background: #f3c969; border: 3px solid #1a0e08; box-shadow: 3px 3px 0 #000; padding: 10px 12px; cursor: pointer; }
+  #dialog button:active, .btn:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 #000; }
+  #dialog .blink { animation: blink 1s steps(2) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  #hudTop { position: fixed; left: 14px; top: 14px; display: flex; gap: 10px; align-items: flex-start; pointer-events: none; z-index: 4; }
+  #title { padding: 12px 14px; pointer-events: none; }
+  #title h1 { font-size: 14px; font-weight: normal; color: #f3c969; text-shadow: 3px 3px 0 #000; }
+  #title p { font-size: 7px; color: #d6b47a; margin-top: 8px; line-height: 1.8; }
+  #miniWrap { position: fixed; right: 14px; top: 14px; padding: 8px; z-index: 4; }
+  #mini { display: block; width: 150px; height: 150px; image-rendering: pixelated; }
+  #mapBtn { position: fixed; right: 14px; top: 196px; z-index: 4; }
+  #map { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(10,5,2,.7); z-index: 9; }
+  #map.on { display: flex; }
+  #map .panel { width: min(760px, calc(100vw - 20px)); max-height: calc(100vh - 30px); overflow: auto; padding: 20px; }
+  #map h2 { font-size: 13px; font-weight: normal; color: #f3c969; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; }
+  #map .list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+  #map .list button { font-family: inherit; text-align: left; font-size: 9px; color: #fff7e0; background: #1d1009; border: 3px solid #000; box-shadow: inset 0 0 0 2px #6b4a1a; padding: 10px; cursor: pointer; line-height: 1.6; }
+  #map .list button:hover { box-shadow: inset 0 0 0 2px #f3c969; }
+  #map small { display: block; font-size: 7px; color: #d6b47a; }
+  #stick { position: fixed; left: 22px; bottom: 26px; width: 120px; height: 120px; border-radius: 50%; background: rgba(0,0,0,.35); border: 3px solid rgba(243,201,105,.6); z-index: 6; touch-action: none; display: none; }
+  #stick i { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px; border-radius: 50%; background: #f3c969; border: 3px solid #1a0e08; }
+  #goBtn { position: fixed; right: 22px; bottom: 40px; z-index: 6; display: none; font-size: 14px; padding: 18px; }
+  @media (hover: none), (pointer: coarse) { #stick, #goBtn { display: block; } #dialog { bottom: 170px; } #title p { display: none; } #mini { width: 110px; height: 110px; } #mapBtn { top: 150px; } }
+  #help { position: fixed; left: 14px; bottom: 14px; font-size: 7px; color: #f3e3c0; line-height: 2; text-shadow: 2px 2px 0 #000; z-index: 3; }
+  @media (hover: none), (pointer: coarse) { #help { display: none; } }
+  #fade { position: fixed; inset: 0; background: #120a08; pointer-events: none; z-index: 8; }
+  #wipe { position: fixed; inset: 0; background: #120a08; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 18px; z-index: 10; clip-path: circle(0% at 50% 55%); transition: clip-path 1s steps(12); pointer-events: none; }
+  #wipe.on { clip-path: circle(80% at 50% 55%); }
+  #wipe b { font-weight: normal; font-size: 22px; color: #f3c969; text-shadow: 4px 4px 0 #000; }
+  #wipe span { font-size: 9px; color: #d6b47a; animation: blink 1s steps(2) infinite; }
+  #loading, #fallback { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 16px; background: #120a08; z-index: 20; text-align: center; padding: 20px; }
+  #loading b { font-size: 14px; color: #f3c969; } #loading span { font-size: 8px; color: #d6b47a; animation: blink 1s steps(2) infinite; }
+  #fallback { display: none; } #fallback p { font-size: 9px; line-height: 2; color: #f3e3c0; max-width: 560px; } #fallback a { color: #f3c969; font-size: 9px; line-height: 2.2; }
+</style>
 </head>
 <body>
-  <canvas id="world"></canvas>
-  <div class="controls touch-only"><span></span><button data-k="up">↑</button><span></span><button data-k="left">←</button><button data-k="go" class="primary">GO</button><button data-k="right">→</button><span></span><button data-k="down">↓</button><span></span></div>
-  <div id="quick"></div>
-  <script src="town.js"></script>
+<canvas id="world"></canvas>
+<div id="ui"></div>
+<div id="hudTop"><div id="title" class="px"><h1>MINI ARCADE</h1><p>THE OLD VALLEY · 15 GAMES</p></div></div>
+<div id="miniWrap" class="px"><canvas id="mini" width="200" height="200"></canvas></div>
+<button id="mapBtn" class="btn">MAP [M]</button>
+<div id="help">WASD / ARROWS: WALK · DRAG: TURN CAMERA · WHEEL: ZOOM<br>ENTER: PLAY · M: MAP &amp; FAST TRAVEL · CLICK A SIGN TO TRAVEL</div>
+<div id="dialog" class="px"><span class="who"></span><div class="text"></div><div class="row"><div><span class="game"></span><span class="best"></span></div><button>PLAY <span class="blink">▶</span> ENTER</button></div></div>
+<div id="map"><div class="panel px"><h2>FAST TRAVEL <button class="btn close">X</button></h2><div class="list"></div></div></div>
+<div id="stick"><i></i></div>
+<button id="goBtn" class="btn">GO</button>
+<div id="fade"></div>
+<div id="wipe"><b></b><span>LOADING...</span></div>
+<div id="loading"><b>THE OLD VALLEY</b><span>BUILDING THE WORLD...</span></div>
+<div id="fallback"><b style="color:#f3c969">THE 3D WORLD COULD NOT START</b><p>Your browser or device can't run the 3D town. You can still play every game from here, or use the classic 2D town.</p><div id="links"></div></div>
+<script>
+  const GAMES = [["sand-mandala","Sand Mandala"],["momo-steam","Momo Steam"],["changa-chet","Changa Chet"],["bell-guardian","Bell Guardian"],["royal-mint","Royal Mint"],["ratha-rush","Ratha Rush"],["lantern-tree","Lantern Tree"],["thermal-rider","Thermal Rider"],["terrace-flow","Terrace Flow"],["two-leaves","Two Leaves"],["wheel-walker","Wheel Walker"],["ghat-ferry","Ghat Ferry"],["honey-hunter","Honey Hunter"],["yak-roundup","Yak Round-up"],["echo-peak","Echo Peak"]];
+  function fallback(err) { console.error(err); const f = document.getElementById("fallback"); if (f.style.display === "flex") return; f.style.display = "flex"; document.getElementById("links").innerHTML = '<a href="classic.html">» CLASSIC 2D TOWN</a><br>' + GAMES.map(([id, n]) => `<a href="${id}/">» ${n.toUpperCase()}</a>`).join("<br>"); }
+  window.addEventListener("error", e => { if (document.getElementById("loading")) fallback(e.error || e.message); });
+  window.addEventListener("unhandledrejection", e => { if (document.getElementById("loading")) fallback(e.reason); });
+  setTimeout(() => { if (document.getElementById("loading")) fallback("timeout"); }, 25000);
+  try { const c = document.createElement("canvas"); if (!(c.getContext("webgl2") || c.getContext("webgl"))) fallback("no webgl"); } catch (e) { fallback(e); }
+</script>
+<script type="module" src="world.js"></script>
 </body>
 </html>

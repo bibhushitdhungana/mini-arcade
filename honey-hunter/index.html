@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Honey Hunter · Mini Arcade</title>
+<link rel="stylesheet" href="../arcade.css">
+</head>
+<body data-scene="valley">
+<main class="game">
+  <a class="back" href="../?from=honey-hunter">← Back to the valley</a>
+  <h1>Honey Hunter</h1>
+  <p class="sub">Guru Tek's rope ladder on Bee Cliff</p>
+  <div class="hud"><div><span>Honey</span><b id="score">0</b></div><div><span>Health</span><b id="health">3</b></div><div><span>Best</span><b id="best">0</b></div></div>
+  <div class="frame"><canvas id="c" width="880" height="560"></canvas></div>
+  <p class="hint">Arrows to climb and swing. Hold X to smoke the bees, hold Space to cut a comb.</p>
+</main>
+<script src="../ambience.js"></script>
+<script>
+(() => {
+const GAME_ID = "honey-hunter";
+const cv = document.getElementById("c"), g = cv.getContext("2d"), W = 880, H = 560, TAU = Math.PI * 2, SERIF = "Cinzel, Georgia, serif";
+const DPR = Math.min(2, devicePixelRatio || 1); cv.width = W * DPR; cv.height = H * DPR; g.scale(DPR, DPR);
+const $ = id => document.getElementById(id), BEST = "arcade-best-" + GAME_ID; $("best").textContent = localStorage.getItem(BEST) || 0;
+const circ = (x, y, r, c) => { g.beginPath(); g.arc(x, y, Math.max(0, r), 0, TAU); g.fillStyle = c; g.fill(); };
+const ell = (x, y, rx, ry, c, rot = 0) => { g.beginPath(); g.ellipse(x, y, Math.abs(rx), Math.abs(ry), rot, 0, TAU); g.fillStyle = c; g.fill(); };
+const rect = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+const poly = (p, c) => { g.beginPath(); p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fillStyle = c; g.fill(); };
+const line = (x1, y1, x2, y2, c, w = 1) => { g.strokeStyle = c; g.lineWidth = w; g.lineCap = "round"; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); };
+const lin = (x1, y1, x2, y2, s) => { const r = g.createLinearGradient(x1, y1, x2, y2); s.forEach(([o, c]) => r.addColorStop(o, c)); return r; };
+const rad = (x, y, r0, r1, s) => { const r = g.createRadialGradient(x, y, r0, x, y, r1); s.forEach(([o, c]) => r.addColorStop(o, c)); return r; };
+const glow = (x, y, r, c, a = 1) => { g.save(); g.globalCompositeOperation = "lighter"; g.globalAlpha = Math.max(0, Math.min(1, a)); g.fillStyle = rad(x, y, 0, r, [[0, c], [1, "rgba(0,0,0,0)"]]); g.fillRect(x - r, y - r, r * 2, r * 2); g.restore(); };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+let ac = null; const au = () => { if (!ac) try { ac = new AudioContext(); } catch (e) {} };
+function tone(f, d = .2, type = "sine", v = .05, delay = 0) { if (!ac) return; const t0 = ac.currentTime + delay, o = ac.createOscillator(), gn = ac.createGain(); o.type = type; o.frequency.value = f; gn.gain.setValueAtTime(0, t0); gn.gain.linearRampToValueAtTime(v, t0 + .01); gn.gain.exponentialRampToValueAtTime(.0001, t0 + d); o.connect(gn).connect(ac.destination); o.start(t0); o.stop(t0 + d + .05); }
+let pops = []; const pop = (x, y, s, c = "#fff", t = 1.2) => pops.push({ x, y, s, c, t });
+function drawPops(dt) { pops.forEach(p => { p.t -= dt; p.y -= 26 * dt; g.globalAlpha = clamp(p.t * 2, 0, 1); g.font = `900 19px ${SERIF}`; g.textAlign = "center"; g.textBaseline = "alphabetic"; g.strokeStyle = "rgba(0,0,0,.65)"; g.lineWidth = 4; g.strokeText(p.s, p.x, p.y); g.fillStyle = p.c; g.fillText(p.s, p.x, p.y); g.globalAlpha = 1; }); pops = pops.filter(p => p.t > 0); }
+function overlay(title, lines, prompt, tint = "rgba(15,6,4,.72)") { g.fillStyle = tint; g.fillRect(0, 0, W, H); g.textAlign = "center"; g.textBaseline = "alphabetic"; g.fillStyle = "#f3c969"; g.font = `900 44px ${SERIF}`; g.fillText(title, W / 2, 200); g.fillStyle = "#f5e8cc"; g.font = `500 20px Georgia, serif`; lines.forEach((l, i) => g.fillText(l, W / 2, 250 + i * 30)); g.fillStyle = "#fff"; g.font = `700 16px ${SERIF}`; g.fillText(prompt, W / 2, 350); }
+function saveBest(s) { const b = +localStorage.getItem(BEST) || 0; if (s > b) { localStorage.setItem(BEST, s); $("best").textContent = s; } }
+function hudSet(k, v) { const e = $(k); if (e) e.textContent = v; }
+function bar(x, y, w, h, f, c, label) { rect(x, y, w, h, "rgba(0,0,0,.5)"); rect(x, y, w * clamp(f, 0, 1), h, c); g.strokeStyle = "rgba(255,255,255,.35)"; g.lineWidth = 1; g.strokeRect(x + .5, y + .5, w - 1, h - 1); if (label) { g.fillStyle = "#fff"; g.font = `700 11px ${SERIF}`; g.textAlign = "left"; g.fillText(label, x, y - 5); } }
+const toXY = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height]; };
+function run(update, draw) { let last = performance.now(); const f = now => { const dt = clamp((now - last) / 1000, 0, .05); last = now; update(dt); draw(dt); requestAnimationFrame(f); }; requestAnimationFrame(f); }
+
+// swing on a rope ladder down a cliff, smoke the bees and cut the wild honeycomb
+const AX = 300, AY = 30, cliffX = y => 560 + 40 * Math.sin(y / 70) + 25 * Math.sin(y / 23);
+let state = "ready", T = 0, th, om, len, combs, bees, smoke, fuel, anger, health, score, keys = {}, cutT, target, puffs, stung;
+function reset() { th = 0; om = 0; len = 200; combs = []; for (let i = 0; i < 4; i++) addComb(); bees = Array.from({ length: 40 }, () => ({ x: 600, y: 300, vx: 0, vy: 0, p: Math.random() * 6 })); smoke = 0; fuel = 1; anger = 0; health = 3; score = 0; cutT = 0; target = null; puffs = []; stung = 0; hud(); }
+function addComb() { const y = 120 + Math.random() * 360; combs.push({ y, x: cliffX(y) - 8, size: .7 + Math.random() * .6, cut: 0, golden: Math.random() < .15 }); }
+function hud() { hudSet("score", score); hudSet("health", "❤".repeat(health) || "-"); }
+function start() { reset(); state = "play"; }
+const pos = () => [AX + Math.sin(th) * len, AY + Math.cos(th) * len];
+function update(dt) { T += dt; if (state !== "play") return;
+  if (keys.arrowup || keys.w) len = Math.max(80, len - 120 * dt); if (keys.arrowdown || keys.s) len = Math.min(500, len + 120 * dt);
+  let push = 0; if (keys.arrowleft || keys.a) push--; if (keys.arrowright || keys.d) push++;
+  om += (-9.8 / (len / 60) * Math.sin(th) + push * 2.2 - om * .25) * dt; th += om * dt;
+  let [px, py] = pos(); const cx = cliffX(py) - 18; if (px > cx) { th = Math.asin(clamp((cx - AX) / len, -1, 1)); om = -Math.abs(om) * .3; [px, py] = pos(); }
+  // smoke
+  if ((keys.x || keys.shift || smokeHeld) && fuel > 0) { fuel -= dt * .35; smoke = .5; if (Math.random() < .6) puffs.push({ x: px + 14, y: py - 10, t: 0 }); } else fuel = Math.min(1, fuel + dt * .08);
+  smoke = Math.max(0, smoke - dt);
+  puffs.forEach(p => { p.t += dt; p.x += 30 * dt; p.y -= 20 * dt; }); puffs = puffs.filter(p => p.t < 2);
+  // cutting
+  target = combs.find(c => !c.cut && Math.hypot(c.x - px - 16, c.y - py) < 42);
+  if (target && (keys[" "] || cutHeld)) { cutT += dt; if (cutT > .9 + target.size * .4) { target.cut = 1; const pts = Math.round((target.golden ? 300 : 100) * target.size); score += pts; pop(target.x - 30, target.y - 30, (target.golden ? "GOLDEN HONEY +" : "+") + pts, "#fde047"); [440, 554, 659].forEach((n, k) => tone(n, .25, "triangle", .05, k * .06)); cutT = 0; anger += .25; setTimeout(addComb, 1500); hud(); } } else cutT = 0;
+  combs = combs.filter(c => !c.cut);
+  // bees get angry near the combs unless smoked
+  const nearC = combs.some(c => Math.hypot(c.x - px, c.y - py) < 110);
+  anger += (nearC ? .14 : -.1) * dt * (smoke > 0 ? -2 : 1) + (cutT > 0 && smoke <= 0 ? .2 * dt : 0); anger = clamp(anger, 0, 1.05);
+  bees.forEach((b, i) => { const hx = anger > .35 ? px : combs[i % Math.max(1, combs.length)]?.x || 600, hy = anger > .35 ? py : combs[i % Math.max(1, combs.length)]?.y || 300; b.vx += ((hx - b.x) * (anger > .35 ? 2.4 : 1) + Math.sin(T * 6 + b.p) * 120) * dt; b.vy += ((hy - b.y) * (anger > .35 ? 2.4 : 1) + Math.cos(T * 5 + b.p) * 120) * dt; b.vx *= .94; b.vy *= .94;
+    puffs.forEach(p => { const d = Math.hypot(b.x - p.x, b.y - p.y); if (d < 40) { b.vx += (b.x - p.x) * 3 * dt * 10; b.vy += (b.y - p.y) * 3 * dt * 10; } }); b.x += b.vx * dt; b.y += b.vy * dt; });
+  stung -= dt; if (anger >= 1 && stung <= 0) { health--; stung = 2; anger = .5; pop(px, py - 40, "STUNG!", "#f87171"); tone(180, .3, "sawtooth", .06); hud(); if (health <= 0) { state = "over"; saveBest(score); } } }
+let smokeHeld = false, cutHeld = false;
+function comb(c) { g.save(); g.translate(c.x, c.y); g.scale(c.size, c.size); g.beginPath(); g.moveTo(10, -30); g.quadraticCurveTo(-60, -20, -50, 40); g.quadraticCurveTo(-10, 70, 10, 30); g.closePath(); g.fillStyle = c.golden ? "#fde047" : "#f59e0b"; g.fill(); g.strokeStyle = "#92400e"; g.lineWidth = 2; g.stroke();
+  for (let i = 0; i < 9; i++) { const hx = -38 + (i % 3) * 14 + (Math.floor(i / 3) % 2) * 7, hy = -10 + Math.floor(i / 3) * 14; g.beginPath(); for (let k = 0; k < 6; k++) g.lineTo(hx + Math.cos(k / 6 * TAU) * 6, hy + Math.sin(k / 6 * TAU) * 6); g.closePath(); g.strokeStyle = "rgba(146,64,14,.6)"; g.stroke(); }
+  g.restore(); if (c.golden) glow(c.x - 20, c.y + 10, 50, "rgba(253,224,71,.7)", .5); }
+function draw(dt) {
+  g.fillStyle = lin(0, 0, 0, H, [[0, "#87c5ea"], [1, "#d8eef8"]]); g.fillRect(0, 0, W, H);
+  g.fillStyle = "#9ab88a"; g.beginPath(); g.moveTo(0, H); for (let x = 0; x <= 600; x += 20) g.lineTo(x, 420 - 60 * Math.sin(x / 90)); g.lineTo(600, H); g.fill();
+  g.fillStyle = "#3a8a6a"; g.fillRect(0, 500, 600, 60); for (let i = 0; i < 20; i++) line(i * 32 - (T * 30 % 32), 520, i * 32 + 14 - (T * 30 % 32), 520, "rgba(255,255,255,.4)", 2);
+  // cliff face
+  g.beginPath(); g.moveTo(W, 0); for (let y = 0; y <= H; y += 8) g.lineTo(cliffX(y), y); g.lineTo(W, H); g.closePath(); g.fillStyle = lin(520, 0, W, 0, [[0, "#9c8b77"], [.3, "#7d6d5c"], [1, "#5a4d40"]]); g.fill();
+  for (let y = 20; y < H; y += 46) line(cliffX(y) + 10, y, cliffX(y) + 80, y + 20, "rgba(0,0,0,.2)", 3);
+  rect(AX - 120, 0, 340, 34, "#7d6d5c"); rect(AX - 120, 30, 340, 6, "#5a4d40");
+  combs.forEach(comb);
+  const [px, py] = pos();
+  // rope ladder
+  const sx = Math.sin(th), cx = Math.cos(th); [-8, 8].forEach(o => line(AX + o * cx, AY - o * sx * 0, px + o * cx, py - o * sx, "#8a6a3a", 2.5));
+  for (let d = 20; d < len; d += 18) { const x = AX + sx * d, y = AY + cx * d; line(x - 8 * cx, y + 8 * sx, x + 8 * cx, y - 8 * sx, "#a07a40", 2.5); }
+  // the hunter (black clothes, long hair)
+  g.save(); g.translate(px, py); g.rotate(-th * .5);
+  g.beginPath(); g.moveTo(-6, -36); g.bezierCurveTo(-20, -26, -18, -6, -14 + Math.sin(T * 3) * 2, 6); g.lineTo(-2, -12); g.fillStyle = "#0a0a0e"; g.fill();
+  rect(-9, -24, 18, 26, "#16161c"); line(-5, 2, -7, 18, "#111", 6); line(5, 2, 7, 18, "#111", 6); circ(0, -30, 8, "#e0aa80"); g.beginPath(); g.arc(-1, -32, 8.5, Math.PI * 1.05, Math.PI * 1.95); g.fillStyle = "#0a0a0e"; g.fill();
+  line(6, -18, 22, -24, "#16161c", 5); rect(20, -34, 4, 14, "#78716c"); poly([[22, -36], [30, -40], [24, -30]], "#cbd5e1");
+  line(-6, -18, -2, -6, "#16161c", 5); rect(-6, -8, 8, 8, "#57534e"); if (smoke > 0) glow(-2, -6, 20, "rgba(255,150,60,.8)", .6);
+  g.restore();
+  puffs.forEach(p => { g.globalAlpha = .45 * (1 - p.t / 2); circ(p.x, p.y, 10 + p.t * 22, "#e7e5e4"); g.globalAlpha = 1; });
+  bees.forEach(b => { circ(b.x, b.y, 2.6, "#fde047"); line(b.x - 2, b.y, b.x + 2, b.y, "#111", 1.2); ell(b.x, b.y - 3, 2.4, 1.3, "rgba(255,255,255,.8)"); });
+  if (target && state === "play") { g.fillStyle = "#fff"; g.font = `900 14px ${SERIF}`; g.textAlign = "center"; g.fillText("HOLD SPACE TO CUT", px, py + 44); bar(px - 40, py + 50, 80, 7, cutT / (.9 + target.size * .4), "#fde047"); }
+  bar(20, 34, 160, 10, anger, anger > .7 ? "#ef4444" : "#f59e0b", "BEE ANGER"); bar(20, 66, 160, 10, fuel, "#a8a29e", "SMOKE (X)");
+  drawPops(dt);
+  if (state === "ready") overlay("HONEY HUNTER", ["↑↓ climb the ladder, ←→ swing it toward the cliff.", "Hold X to smoke the bees, hold Space to cut a comb."], "PRESS SPACE OR TAP TO CLIMB DOWN", "rgba(40,30,10,.6)");
+  if (state === "over") overlay("TOO MANY STINGS", [`Honey score ${score}`], "PRESS SPACE OR TAP TO TRY AGAIN", "rgba(40,30,10,.6)");
+}
+reset(); run(update, draw);
+addEventListener("keydown", e => { if (e.key.startsWith("Arrow") || e.key === " ") e.preventDefault(); au(); keys[e.key.toLowerCase()] = true; if (state !== "play" && (e.key === " " || e.key === "Enter") && !e.repeat) start(); });
+addEventListener("keyup", e => keys[e.key.toLowerCase()] = false);
+// touch: left third swing left, right third swing right, top climb up, bottom climb down, middle cuts; two fingers smoke
+const touches = new Map();
+function touchKeys() { ["arrowleft", "arrowright", "arrowup", "arrowdown"].forEach(k => keys[k] = false); cutHeld = false; smokeHeld = touches.size >= 2;
+  touches.forEach(([x, y]) => { if (x < W * .3) keys.arrowleft = true; else if (x > W * .7) keys.arrowright = true; else if (y < H * .35) keys.arrowup = true; else if (y > H * .7) keys.arrowdown = true; else cutHeld = true; }); }
+cv.addEventListener("pointerdown", e => { au(); if (state !== "play") return start(); touches.set(e.pointerId, toXY(e)); touchKeys(); });
+cv.addEventListener("pointermove", e => { if (touches.has(e.pointerId)) { touches.set(e.pointerId, toXY(e)); touchKeys(); } });
+["pointerup", "pointercancel", "pointerleave"].forEach(ev => cv.addEventListener(ev, e => { touches.delete(e.pointerId); touchKeys(); }));
+
+})();
+</script>
+</body>
+</html>

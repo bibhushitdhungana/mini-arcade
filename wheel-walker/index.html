@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Wheel Walker · Mini Arcade</title>
+<link rel="stylesheet" href="../arcade.css">
+</head>
+<body data-scene="stupa">
+<main class="game">
+  <a class="back" href="../?from=wheel-walker">← Back to the valley</a>
+  <h1>Wheel Walker</h1>
+  <p class="sub">Ani Dolma's walk around the White Stupa</p>
+  <div class="hud"><div><span>Score</span><b id="score">0</b></div><div><span>Streak</span><b id="streak">0</b></div><div><span>Best</span><b id="best">0</b></div></div>
+  <div class="frame"><canvas id="c" width="880" height="560"></canvas></div>
+  <p class="hint">Space or tap when a prayer wheel reaches the glowing mark. Hold for long wheels.</p>
+</main>
+<script src="../ambience.js"></script>
+<script>
+(() => {
+const GAME_ID = "wheel-walker";
+const cv = document.getElementById("c"), g = cv.getContext("2d"), W = 880, H = 560, TAU = Math.PI * 2, SERIF = "Cinzel, Georgia, serif";
+const DPR = Math.min(2, devicePixelRatio || 1); cv.width = W * DPR; cv.height = H * DPR; g.scale(DPR, DPR);
+const $ = id => document.getElementById(id), BEST = "arcade-best-" + GAME_ID; $("best").textContent = localStorage.getItem(BEST) || 0;
+const circ = (x, y, r, c) => { g.beginPath(); g.arc(x, y, Math.max(0, r), 0, TAU); g.fillStyle = c; g.fill(); };
+const ell = (x, y, rx, ry, c, rot = 0) => { g.beginPath(); g.ellipse(x, y, Math.abs(rx), Math.abs(ry), rot, 0, TAU); g.fillStyle = c; g.fill(); };
+const rect = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+const poly = (p, c) => { g.beginPath(); p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fillStyle = c; g.fill(); };
+const line = (x1, y1, x2, y2, c, w = 1) => { g.strokeStyle = c; g.lineWidth = w; g.lineCap = "round"; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); };
+const lin = (x1, y1, x2, y2, s) => { const r = g.createLinearGradient(x1, y1, x2, y2); s.forEach(([o, c]) => r.addColorStop(o, c)); return r; };
+const rad = (x, y, r0, r1, s) => { const r = g.createRadialGradient(x, y, r0, x, y, r1); s.forEach(([o, c]) => r.addColorStop(o, c)); return r; };
+const glow = (x, y, r, c, a = 1) => { g.save(); g.globalCompositeOperation = "lighter"; g.globalAlpha = Math.max(0, Math.min(1, a)); g.fillStyle = rad(x, y, 0, r, [[0, c], [1, "rgba(0,0,0,0)"]]); g.fillRect(x - r, y - r, r * 2, r * 2); g.restore(); };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+let ac = null; const au = () => { if (!ac) try { ac = new AudioContext(); } catch (e) {} };
+function tone(f, d = .2, type = "sine", v = .05, delay = 0) { if (!ac) return; const t0 = ac.currentTime + delay, o = ac.createOscillator(), gn = ac.createGain(); o.type = type; o.frequency.value = f; gn.gain.setValueAtTime(0, t0); gn.gain.linearRampToValueAtTime(v, t0 + .01); gn.gain.exponentialRampToValueAtTime(.0001, t0 + d); o.connect(gn).connect(ac.destination); o.start(t0); o.stop(t0 + d + .05); }
+let pops = []; const pop = (x, y, s, c = "#fff", t = 1.2) => pops.push({ x, y, s, c, t });
+function drawPops(dt) { pops.forEach(p => { p.t -= dt; p.y -= 26 * dt; g.globalAlpha = clamp(p.t * 2, 0, 1); g.font = `900 19px ${SERIF}`; g.textAlign = "center"; g.textBaseline = "alphabetic"; g.strokeStyle = "rgba(0,0,0,.65)"; g.lineWidth = 4; g.strokeText(p.s, p.x, p.y); g.fillStyle = p.c; g.fillText(p.s, p.x, p.y); g.globalAlpha = 1; }); pops = pops.filter(p => p.t > 0); }
+function overlay(title, lines, prompt, tint = "rgba(15,6,4,.72)") { g.fillStyle = tint; g.fillRect(0, 0, W, H); g.textAlign = "center"; g.textBaseline = "alphabetic"; g.fillStyle = "#f3c969"; g.font = `900 44px ${SERIF}`; g.fillText(title, W / 2, 200); g.fillStyle = "#f5e8cc"; g.font = `500 20px Georgia, serif`; lines.forEach((l, i) => g.fillText(l, W / 2, 250 + i * 30)); g.fillStyle = "#fff"; g.font = `700 16px ${SERIF}`; g.fillText(prompt, W / 2, 350); }
+function saveBest(s) { const b = +localStorage.getItem(BEST) || 0; if (s > b) { localStorage.setItem(BEST, s); $("best").textContent = s; } }
+function hudSet(k, v) { const e = $(k); if (e) e.textContent = v; }
+function bar(x, y, w, h, f, c, label) { rect(x, y, w, h, "rgba(0,0,0,.5)"); rect(x, y, w * clamp(f, 0, 1), h, c); g.strokeStyle = "rgba(255,255,255,.35)"; g.lineWidth = 1; g.strokeRect(x + .5, y + .5, w - 1, h - 1); if (label) { g.fillStyle = "#fff"; g.font = `700 11px ${SERIF}`; g.textAlign = "left"; g.fillText(label, x, y - 5); } }
+const toXY = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height]; };
+function run(update, draw) { let last = performance.now(); const f = now => { const dt = clamp((now - last) / 1000, 0, .05); last = now; update(dt); draw(dt); requestAnimationFrame(f); }; requestAnimationFrame(f); }
+
+// rhythm: spin each prayer wheel as it passes your hand
+const HIT = 210, ROW = 360, MEL = [392, 440, 523, 587, 659, 587, 523, 440];
+let state = "ready", T = 0, songT, speed, beat, wheels, nextBeat, focus, score, streak, holding, holdW, melI, flash, walkPh;
+function reset() { songT = -1.5; speed = 260; beat = .6; wheels = []; nextBeat = 0; focus = 1; score = 0; streak = 0; holding = false; holdW = null; melI = 0; flash = 0; walkPh = 0; hud(); }
+function hud() { hudSet("score", score); hudSet("streak", streak); }
+function start() { reset(); state = "play"; }
+function gen() { while (nextBeat < songT + 6) { const lvl = Math.min(1, songT / 120), r = Math.random(); let w;
+    if (r < .12 + lvl * .1) { w = { t: nextBeat, len: beat * (2 + Math.floor(Math.random() * 2)), kind: "long" }; nextBeat += w.len + beat; }
+    else if (r < .25 + lvl * .15) { wheels.push({ t: nextBeat, kind: "tap", dbl: 1 }); w = { t: nextBeat + beat / 2, kind: "tap", dbl: 2 }; nextBeat += beat * 1.5; }
+    else if (r < .35) { nextBeat += beat; continue; }
+    else { w = { t: nextBeat, kind: "tap" }; nextBeat += beat; }
+    wheels.push(w); } }
+function note(f) { tone(f, .9, "sine", .05); tone(f * 2, .5, "triangle", .015); }
+function judge(w, d) { const q = d < .06 ? "PERFECT" : "GOOD"; streak++; const pts = (q === "PERFECT" ? 100 : 50) * (1 + Math.floor(streak / 10)); score += pts; focus = Math.min(1, focus + .05); w.hit = q; flash = .2; note(MEL[melI++ % MEL.length]); pop(HIT, ROW - 110, q, q === "PERFECT" ? "#fde047" : "#fff", .6); hud(); }
+function miss(w, why) { w.hit = "MISS"; streak = 0; focus -= .14; pop(HIT, ROW - 110, why || "MISS", "#fca5a5", .6); tone(110, .2, "triangle", .04); hud(); if (focus <= 0) { state = "over"; saveBest(score); } }
+function press() { au(); if (state !== "play") return start(); holding = true;
+  let best = null, bd = 1e9; wheels.forEach(w => { if (w.hit) return; const d = Math.abs(w.t - songT); if (d < bd) { bd = d; best = w; } });
+  if (best && bd < .16) { if (best.kind === "long") { holdW = best; best.hit = "HOLD"; note(MEL[melI++ % MEL.length]); flash = .2; } else judge(best, bd); }
+  else { focus -= .03; tone(140, .08, "square", .02); } }
+function release() { holding = false; if (holdW) { const left = holdW.t + holdW.len - songT; if (left > .15) { holdW.hit = "MISS"; miss(holdW, "LET GO TOO SOON"); } holdW = null; } }
+function update(dt) { T += dt; if (state !== "play") return;
+  songT += dt; speed = 260 + Math.min(200, songT * 1.2); beat = Math.max(.38, .6 - songT / 600); gen(); walkPh += dt * 6;
+  wheels.forEach(w => { if (!w.hit && songT - w.t > .18) miss(w);
+    if (w === holdW) { score += Math.round(dt * 120); if (songT >= w.t + w.len) { judge(w, 0); holdW = null; } } });
+  wheels = wheels.filter(w => (w.t + (w.len || 0) - songT) * speed > -HIT - 100); flash = Math.max(0, flash - dt); hud(); }
+function wheel(x, w) { const top = ROW - 70, ln = w.kind === "long" ? w.len * speed : 0, spun = w.hit && w.hit !== "MISS", rot = spun ? T * 12 : 0;
+  if (w.kind === "long") { g.fillStyle = lin(0, top, 0, top + 80, [[0, "#b91c1c"], [.5, "#ef4444"], [1, "#7f1d1d"]]); g.fillRect(x - 22, top, ln + 44, 80); for (let k = 0; k < ln + 40; k += 16) rect(x - 20 + ((k + rot * 10) % (ln + 40)), top + 30, 6, 20, "#fde047"); }
+  g.fillStyle = lin(x - 24, 0, x + 24, 0, [[0, "#7a4b0a"], [.4, w.dbl ? "#fde68a" : "#f6c445"], [1, "#6b4512"]]); g.fillRect(x - 24, top, 48, 80);
+  rect(x - 27, top - 6, 54, 8, "#3a1a0a"); rect(x - 27, top + 78, 54, 8, "#3a1a0a");
+  for (let k = 0; k < 3; k++) { const off = ((k * 16 + rot * 8) % 48); rect(x - 24 + off, top + 20, 4, 40, "rgba(120,60,0,.6)"); }
+  if (w.dbl) { g.fillStyle = "#7f1d1d"; g.font = `900 12px ${SERIF}`; g.textAlign = "center"; g.fillText("×2", x, top + 46); }
+  if (w.hit === "MISS") { g.fillStyle = "rgba(0,0,0,.4)"; g.fillRect(x - 24, top, 48 + ln, 80); } }
+function draw(dt) {
+  g.fillStyle = lin(0, 0, 0, H, [[0, "#f6b26b"], [.5, "#fde2b8"], [1, "#e8d6b0"]]); g.fillRect(0, 0, W, H);
+  // great stupa behind
+  const sx = 520 - (songT * 8 % 40); g.beginPath(); g.arc(sx, 300, 260, Math.PI, 0); g.fillStyle = lin(sx - 260, 0, sx + 260, 0, [[0, "#ffffff"], [1, "#ddd6cc"]]); g.fill();
+  rect(sx - 60, 14, 120, 70, "#e8b04a"); [[-28, 50], [28, 50]].forEach(([a, b]) => { ell(sx + a, b, 18, 8, "#fff"); circ(sx + a + 2, b, 5, "#1d4ed8"); }); line(sx, 60, sx, 76, "#111", 3);
+  for (let k = 0; k < 6; k++) rect(sx - 46 + k * 7, 0 - k * 10 + 14, 92 - k * 14, 8, "#e8b04a");
+  const C = ["#2563eb", "#f8fafc", "#dc2626", "#16a34a", "#facc15"]; for (let i = 0; i < 40; i++) { const x = i * 24 - (songT * 30 % 24), y = 120 + Math.sin(i / 3) * 6; rect(x, y, 18, 22 + Math.sin(T * 3 + i) * 2, C[i % 5]); } line(0, 120, W, 120, "#fff", 1);
+  // wall the wheels sit in
+  rect(0, ROW - 90, W, 120, "#8a3a1a"); rect(0, ROW - 92, W, 6, "#e8b04a"); rect(0, ROW + 24, W, 6, "#e8b04a"); rect(0, ROW + 30, W, H - ROW - 30, "#c9b9a0");
+  for (let x = 0; x < W; x += 40) line(x - (songT * speed % 40), ROW + 30, x - (songT * speed % 40) - 20, H, "rgba(0,0,0,.08)", 2);
+  wheels.forEach(w => { const x = HIT + (w.t - songT) * speed; if (x > -100 && x < W + 100) wheel(x, w); });
+  // hit zone and the pilgrim (you, in black with long hair)
+  g.strokeStyle = flash ? "#fff" : "rgba(253,224,71,.85)"; g.lineWidth = 4; g.strokeRect(HIT - 32, ROW - 80, 64, 100);
+  glow(HIT, ROW - 30, 90, "rgba(253,224,71,.8)", flash * 3);
+  const px = HIT - 4, py = ROW + 120, b = Math.abs(Math.sin(walkPh)) * 3;
+  line(px - 6, py - 30, px - 6 + Math.sin(walkPh) * 8, py, "#111", 7); line(px + 6, py - 30, px + 6 - Math.sin(walkPh) * 8, py, "#111", 7);
+  g.fillStyle = "#16161c"; g.fillRect(px - 14, py - 80 - b, 28, 54); g.beginPath(); g.moveTo(px - 6, py - 104 - b); g.bezierCurveTo(px - 24, py - 90, px - 22, py - 60, px - 16 + Math.sin(T * 4) * 2, py - 44); g.lineTo(px - 2, py - 60); g.fillStyle = "#0a0a0e"; g.fill();
+  circ(px + 2, py - 92 - b, 12, "#e0aa80"); g.beginPath(); g.arc(px + 1, py - 95 - b, 13, Math.PI * 1.05, Math.PI * 1.95); g.fillStyle = "#0a0a0e"; g.fill();
+  line(px + 10, py - 72 - b, HIT + 2, ROW - 20 + (holding ? 4 : 0), "#16161c", 7); circ(HIT + 2, ROW - 18, 5, "#e0aa80");
+  bar(20, 34, 200, 12, focus, focus > .3 ? "#f59e0b" : "#ef4444", "FOCUS");
+  if (streak >= 10) { g.fillStyle = "#7c2d12"; g.font = `900 18px ${SERIF}`; g.textAlign = "right"; g.fillText(`MERIT ×${1 + Math.floor(streak / 10)}`, W - 20, 44); }
+  drawPops(dt);
+  if (state === "ready") overlay("WHEEL WALKER", ["Press Space (or tap) as each prayer wheel reaches your hand.", "Hold for the long red wheels. ×2 wheels come in pairs."], "PRESS SPACE OR TAP TO BEGIN THE KORA", "rgba(60,20,10,.55)");
+  if (state === "over") overlay("YOUR MIND WANDERED", [`Score ${score}`], "PRESS SPACE OR TAP TO WALK AGAIN", "rgba(60,20,10,.55)");
+}
+reset(); run(update, draw);
+addEventListener("keydown", e => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); if (!e.repeat) press(); } });
+addEventListener("keyup", e => { if (e.key === " " || e.key === "Enter") release(); });
+cv.addEventListener("pointerdown", press); ["pointerup", "pointercancel"].forEach(ev => cv.addEventListener(ev, release));
+
+})();
+</script>
+</body>
+</html>

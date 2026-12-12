@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Thermal Rider · Mini Arcade</title>
+<link rel="stylesheet" href="../arcade.css">
+</head>
+<body data-scene="valley">
+<main class="game">
+  <a class="back" href="../?from=thermal-rider">← Back to the valley</a>
+  <h1>Thermal Rider</h1>
+  <p class="sub">Pilot Sunita's paraglider over Wind Hill</p>
+  <div class="hud"><div><span>Distance</span><b id="dist">0</b></div><div><span>Altitude</span><b id="alt">0</b></div><div><span>Best</span><b id="best">0</b></div></div>
+  <div class="frame"><canvas id="c" width="880" height="560"></canvas></div>
+  <p class="hint">Hold Space, click or touch to circle in rising air. Let go to glide. Collect prayer flags.</p>
+</main>
+<script src="../ambience.js"></script>
+<script>
+(() => {
+const GAME_ID = "thermal-rider";
+const cv = document.getElementById("c"), g = cv.getContext("2d"), W = 880, H = 560, TAU = Math.PI * 2, SERIF = "Cinzel, Georgia, serif";
+const DPR = Math.min(2, devicePixelRatio || 1); cv.width = W * DPR; cv.height = H * DPR; g.scale(DPR, DPR);
+const $ = id => document.getElementById(id), BEST = "arcade-best-" + GAME_ID; $("best").textContent = localStorage.getItem(BEST) || 0;
+const circ = (x, y, r, c) => { g.beginPath(); g.arc(x, y, Math.max(0, r), 0, TAU); g.fillStyle = c; g.fill(); };
+const ell = (x, y, rx, ry, c, rot = 0) => { g.beginPath(); g.ellipse(x, y, Math.abs(rx), Math.abs(ry), rot, 0, TAU); g.fillStyle = c; g.fill(); };
+const rect = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+const poly = (p, c) => { g.beginPath(); p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fillStyle = c; g.fill(); };
+const line = (x1, y1, x2, y2, c, w = 1) => { g.strokeStyle = c; g.lineWidth = w; g.lineCap = "round"; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); };
+const lin = (x1, y1, x2, y2, s) => { const r = g.createLinearGradient(x1, y1, x2, y2); s.forEach(([o, c]) => r.addColorStop(o, c)); return r; };
+const rad = (x, y, r0, r1, s) => { const r = g.createRadialGradient(x, y, r0, x, y, r1); s.forEach(([o, c]) => r.addColorStop(o, c)); return r; };
+const glow = (x, y, r, c, a = 1) => { g.save(); g.globalCompositeOperation = "lighter"; g.globalAlpha = Math.max(0, Math.min(1, a)); g.fillStyle = rad(x, y, 0, r, [[0, c], [1, "rgba(0,0,0,0)"]]); g.fillRect(x - r, y - r, r * 2, r * 2); g.restore(); };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+let ac = null; const au = () => { if (!ac) try { ac = new AudioContext(); } catch (e) {} };
+function tone(f, d = .2, type = "sine", v = .05, delay = 0) { if (!ac) return; const t0 = ac.currentTime + delay, o = ac.createOscillator(), gn = ac.createGain(); o.type = type; o.frequency.value = f; gn.gain.setValueAtTime(0, t0); gn.gain.linearRampToValueAtTime(v, t0 + .01); gn.gain.exponentialRampToValueAtTime(.0001, t0 + d); o.connect(gn).connect(ac.destination); o.start(t0); o.stop(t0 + d + .05); }
+let pops = []; const pop = (x, y, s, c = "#fff", t = 1.2) => pops.push({ x, y, s, c, t });
+function drawPops(dt) { pops.forEach(p => { p.t -= dt; p.y -= 26 * dt; g.globalAlpha = clamp(p.t * 2, 0, 1); g.font = `900 19px ${SERIF}`; g.textAlign = "center"; g.textBaseline = "alphabetic"; g.strokeStyle = "rgba(0,0,0,.65)"; g.lineWidth = 4; g.strokeText(p.s, p.x, p.y); g.fillStyle = p.c; g.fillText(p.s, p.x, p.y); g.globalAlpha = 1; }); pops = pops.filter(p => p.t > 0); }
+function overlay(title, lines, prompt, tint = "rgba(15,6,4,.72)") { g.fillStyle = tint; g.fillRect(0, 0, W, H); g.textAlign = "center"; g.textBaseline = "alphabetic"; g.fillStyle = "#f3c969"; g.font = `900 44px ${SERIF}`; g.fillText(title, W / 2, 200); g.fillStyle = "#f5e8cc"; g.font = `500 20px Georgia, serif`; lines.forEach((l, i) => g.fillText(l, W / 2, 250 + i * 30)); g.fillStyle = "#fff"; g.font = `700 16px ${SERIF}`; g.fillText(prompt, W / 2, 350); }
+function saveBest(s) { const b = +localStorage.getItem(BEST) || 0; if (s > b) { localStorage.setItem(BEST, s); $("best").textContent = s; } }
+function hudSet(k, v) { const e = $(k); if (e) e.textContent = v; }
+function bar(x, y, w, h, f, c, label) { rect(x, y, w, h, "rgba(0,0,0,.5)"); rect(x, y, w * clamp(f, 0, 1), h, c); g.strokeStyle = "rgba(255,255,255,.35)"; g.lineWidth = 1; g.strokeRect(x + .5, y + .5, w - 1, h - 1); if (label) { g.fillStyle = "#fff"; g.font = `700 11px ${SERIF}`; g.textAlign = "left"; g.fillText(label, x, y - 5); } }
+const toXY = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height]; };
+function run(update, draw) { let last = performance.now(); const f = now => { const dt = clamp((now - last) / 1000, 0, .05); last = now; update(dt); draw(dt); requestAnimationFrame(f); }; requestAnimationFrame(f); }
+
+// world scrolls right; hold to circle inside a thermal and climb
+let state = "ready", T = 0, cam = 0, gl, thermals, eagles, dist, best0, puffs, flags, bonus;
+const groundY = x => 470 - 70 * Math.max(0, Math.sin(x / 520)) - 40 * Math.sin(x / 180 + 1) - 30 * Math.pow(Math.max(0, Math.sin(x / 900 + 2)), 3) - Math.min(120, x / 120);
+function reset() { gl = { x: 120, y: 200, vy: 0, circ: 0, bank: 0, ang: 0 }; cam = 0; dist = 0; bonus = 0; thermals = []; eagles = []; puffs = []; flags = []; for (let x = 400; x < 2400; x += 280 + Math.random() * 260) addThermal(x); hud(); }
+function addThermal(x) { const t = { x, w: 70 + Math.random() * 50, str: 90 + Math.random() * 90, life: 1 }; thermals.push(t); if (Math.random() < .7) eagles.push({ t, a: Math.random() * TAU, h: 80 + Math.random() * 120 }); if (Math.random() < .5) flags.push({ x: x + (Math.random() - .5) * 60, y: 90 + Math.random() * 120, got: 0 }); }
+function hud() { hudSet("dist", Math.floor(dist / 10) + "m"); hudSet("alt", Math.max(0, Math.floor((groundY(gl.x) - gl.y) / 2)) + "m"); }
+let hold = false;
+function start() { reset(); state = "play"; }
+function update(dt) {
+  T += dt; if (state !== "play") return;
+  const inT = thermals.find(t => Math.abs(gl.x - t.x) < t.w / 2);
+  gl.circ += ((hold ? 1 : 0) - gl.circ) * Math.min(1, dt * 4);
+  const vx = 140 - gl.circ * 120;
+  let vy = 34 + gl.circ * 16; // sink
+  if (inT) { const c = 1 - Math.abs(gl.x - inT.x) / (inT.w / 2); vy -= inT.str * (.25 + .75 * gl.circ) * (.4 + .6 * c); }
+  if (gl.y < 70) vy += (70 - gl.y) * 3; // cloud base pushes you back down
+  gl.vy += (vy - gl.vy) * Math.min(1, dt * 3); gl.x += vx * dt; gl.y += gl.vy * dt; gl.ang += gl.circ * dt * 4;
+  dist = Math.max(dist, gl.x - 120); cam = gl.x - 220;
+  while (thermals.length && thermals[thermals.length - 1].x < cam + 2000) addThermal(thermals[thermals.length - 1].x + 260 + Math.random() * 300 + dist / 60);
+  thermals = thermals.filter(t => t.x > cam - 200); eagles = eagles.filter(e => thermals.includes(e.t));
+  flags.forEach(f => { if (!f.got && Math.hypot(f.x - gl.x, f.y - gl.y) < 34) { f.got = 1; bonus += 100; pop(f.x - cam, f.y - 20, "+100 PRAYER FLAG", "#fde047"); [660, 880, 990].forEach((n, i) => tone(n, .2, "triangle", .04, i * .06)); } });
+  if (Math.random() < dt * 30) puffs.push({ x: gl.x - 20, y: gl.y + 20, t: 0 });
+  puffs.forEach(p => p.t += dt); puffs = puffs.filter(p => p.t < 1);
+  if (gl.y > groundY(gl.x) - 22) { state = "over"; tone(110, .6, "sawtooth", .06); saveBest(score()); }
+  hud();
+}
+const score = () => Math.floor(dist / 10) + bonus;
+function draw(dt) {
+  g.fillStyle = lin(0, 0, 0, H, [[0, "#4a90d9"], [.6, "#a8d8f0"], [1, "#fde7c0"]]); g.fillRect(0, 0, W, H);
+  // cloud base
+  for (let i = 0; i < 9; i++) { const x = ((i * 140 - cam * .3) % (W + 200) + W + 200) % (W + 200) - 100; [[0, 30, 80, 26], [50, 20, 60, 22], [-50, 24, 56, 20]].forEach(([a, b, rx, ry]) => ell(x + a, b, rx, ry, "rgba(255,255,255,.95)")); }
+  // far mountains
+  g.fillStyle = "#b8c9e0"; g.beginPath(); g.moveTo(0, H); for (let x = 0; x <= W; x += 10) { const wx = x + cam * .15; g.lineTo(x, 300 - 90 * Math.abs(Math.sin(wx / 160)) - 40 * Math.sin(wx / 70)); } g.lineTo(W, H); g.fill();
+  g.fillStyle = "#86b07a"; g.beginPath(); g.moveTo(0, H); for (let x = 0; x <= W; x += 10) { const wx = x + cam * .45; g.lineTo(x, 380 - 50 * Math.sin(wx / 120) - 20 * Math.sin(wx / 47)); } g.lineTo(W, H); g.fill();
+  // thermals
+  thermals.forEach(t => { const x = t.x - cam; if (x < -120 || x > W + 120) return; g.fillStyle = lin(x - t.w / 2, 0, x + t.w / 2, 0, [[0, "rgba(255,240,200,0)"], [.5, `rgba(255,236,190,${.12 + t.str / 1500})`], [1, "rgba(255,240,200,0)"]]); g.fillRect(x - t.w / 2, 60, t.w, groundY(t.x) - 60);
+    for (let k = 0; k < 6; k++) { const yy = groundY(t.x) - ((T * t.str * .6 + k * 70) % (groundY(t.x) - 80)); circ(x + Math.sin(T * 3 + k) * t.w * .3, yy, 2, "rgba(255,255,255,.6)"); } });
+  eagles.forEach(e => { e.a += dt * 1.6; const x = e.t.x - cam + Math.cos(e.a) * 26, y = groundY(e.t.x) - e.h - ((T * 10) % 60) + Math.sin(e.a) * 8, f = Math.sin(T * 6 + e.a) * 4; g.strokeStyle = "#3a2a1a"; g.lineWidth = 2.5; g.beginPath(); g.moveTo(x - 12, y - f); g.quadraticCurveTo(x - 5, y - 4, x, y); g.quadraticCurveTo(x + 5, y - 4, x + 12, y - f); g.stroke(); });
+  // terrain with terraces and houses
+  g.beginPath(); g.moveTo(0, H); for (let x = 0; x <= W; x += 6) g.lineTo(x, groundY(x + cam)); g.lineTo(W, H); g.fillStyle = lin(0, 300, 0, H, [[0, "#6fbf4e"], [1, "#3f8a34"]]); g.fill();
+  for (let x = 0; x <= W; x += 6) { const y = groundY(x + cam); if (Math.floor((x + cam) / 6) % 3 === 0) line(x, y + 12, x + 6, groundY(x + cam + 6) + 12, "rgba(60,110,40,.5)", 2); }
+  for (let i = Math.floor(cam / 300); i < (cam + W) / 300 + 1; i++) { const wx = i * 300 + 120, x = wx - cam, y = groundY(wx); rect(x - 12, y - 18, 24, 18, "#f1e4cc"); poly([[x - 16, y - 18], [x, y - 30], [x + 16, y - 18]], "#b45309"); rect(x - 3, y - 10, 6, 10, "#5a3a1a"); }
+  flags.forEach(f => { if (f.got) return; const x = f.x - cam; for (let k = 0; k < 5; k++) rect(x - 20 + k * 8, f.y + Math.sin(T * 3 + k) * 2, 7, 10, ["#2563eb", "#f8fafc", "#dc2626", "#16a34a", "#facc15"][k]); line(x - 22, f.y, x + 22, f.y, "#fff", 1); });
+  puffs.forEach(p => { g.globalAlpha = .4 * (1 - p.t); circ(p.x - cam, p.y, 1.5, "#fff"); g.globalAlpha = 1; });
+  // the glider: banks into circles while you hold
+  const x = gl.x - cam, y = gl.y, b = Math.sin(gl.ang) * gl.circ, sc = 1 - Math.abs(Math.cos(gl.ang)) * gl.circ * .25;
+  g.save(); g.translate(x, y); g.rotate(b * .5); g.scale(sc, 1);
+  g.beginPath(); g.moveTo(-44, -40); g.quadraticCurveTo(0, -70, 44, -40); g.quadraticCurveTo(0, -56, -44, -40); g.fillStyle = "#fb7185"; g.fill(); g.beginPath(); g.moveTo(-44, -40); g.quadraticCurveTo(0, -70, 44, -40); g.strokeStyle = "#be123c"; g.lineWidth = 3; g.stroke();
+  for (let k = -3; k <= 3; k++) line(k * 13, -52 + Math.abs(k) * 2.5, 0, -6, "rgba(40,40,40,.5)", .8);
+  rect(-6, -8, 12, 14, "#111"); circ(0, -12, 5, "#e0aa80"); g.beginPath(); g.arc(0, -13, 5.5, Math.PI, 0); g.fillStyle = "#facc15"; g.fill(); line(-4, 6, -8, 14, "#111", 3); line(4, 6, 8, 14, "#111", 3);
+  g.restore();
+  // altitude meter
+  const alt = groundY(gl.x) - gl.y; bar(20, 40, 160, 10, alt / 400, alt < 80 ? "#ef4444" : "#38bdf8", "ALTITUDE");
+  const inT = thermals.find(t => Math.abs(gl.x - t.x) < t.w / 2); if (inT && state === "play") { g.fillStyle = "#fde047"; g.font = `900 16px ${SERIF}`; g.textAlign = "center"; g.fillText(hold ? "CLIMBING IN THE THERMAL" : "THERMAL! HOLD TO CIRCLE", W / 2, 120); }
+  drawPops(dt);
+  if (state === "ready") overlay("THERMAL RIDER", ["Hold Space (or press and hold) to circle inside rising warm air.", "Let go to glide forward. Don't touch the hills."], "PRESS SPACE OR TAP TO LAUNCH", "rgba(20,40,70,.55)");
+  if (state === "over") overlay("YOU LANDED", [`Flew ${Math.floor(dist / 10)}m  ·  Score ${score()}`], "PRESS SPACE OR TAP TO FLY AGAIN", "rgba(20,40,70,.55)");
+}
+reset(); run(update, draw);
+addEventListener("keydown", e => { if (e.key === " ") { e.preventDefault(); au(); if (state !== "play") { if (!e.repeat) start(); } else hold = true; } });
+addEventListener("keyup", e => { if (e.key === " ") hold = false; });
+cv.addEventListener("pointerdown", () => { au(); if (state !== "play") return start(); hold = true; });
+["pointerup", "pointercancel", "pointerleave"].forEach(ev => cv.addEventListener(ev, () => hold = false));
+
+})();
+</script>
+</body>
+</html>

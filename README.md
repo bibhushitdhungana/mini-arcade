@@ -1,17 +1,35 @@
 # Mini Arcade: The Old Valley
 
-Seven original browser games by Bibhushit Dhungana, set in a medieval Nepali town square at dusk. Everything sits on one painted screen: a monastery, a Newari eating house, a five-tier pagoda, a giant bell pavilion, the palace gate, a festival chariot and a glowing mythical tree. Walk your long-haired hero in black up to a place, meet its keeper, and step inside. Each game is surrounded by its own room, with matching background sound (temple drone, kitchen fire, rooftop wind, bells, palace drums, festival crowd, night crickets). Pure HTML, CSS and JavaScript, no install.
+Fifteen original browser games by Bibhushit Dhungana, set in a cartoon 3D valley of medieval Nepal. Walk your long-haired hero in black through an old town square, across the river, up the rice terraces and tea gardens, to a white stupa, a bee cliff, a high yak pasture and a snow peak. Every place has its own keeper and its own game. Name signs, dialog boxes and the map use a retro pixel style. Each game is surrounded by its own scene with matching background sound.
 
-| Place | Keeper | Game |
+Play it: https://bibhushitdhungana.github.io/mini-arcade/
+
+## The places
+
+| Region | Keeper | Game |
 |---|---|---|
-| Monastery | Lama Tenzin | **Sand Mandala**: pour coloured sand onto a spinning mandala from a golden funnel. Finished mandalas are swept away |
-| Newari bhatti | Maya Didi | **Momo Steam**: steam momos on four stoves and serve them at the golden moment. Watch for flare-ups |
-| Nyatapola pagoda | Bikash | **Changa Chet**: a Dashain kite fight. Keep moving when strings cross to cut your rival |
-| Bell pavilion | Baje Hari | **Bell Guardian**: pull the rope in rhythm so the great bell rings out waves that banish spirits, without cracking it |
-| Palace gate | Guard Bhim | **Royal Mint**: stamp the king's silver and gold coins dead centre, and let the copper fakes pass |
-| Festival chariot | Kancha Dai | **Ratha Rush**: pull a towering chariot through the city, keep it balanced, and lean it under the prayer flags |
-| Mythical tree | Lakhey | **Lantern Tree**: lead a swarm of fireflies to light the lanterns before the moon sets, dodging moths and Lakhey |
+| Old town: monastery | Lama Tenzin | **Sand Mandala**: pour coloured sand onto a spinning mandala |
+| Old town: Newari bhatti | Maya Didi | **Momo Steam**: steam momos on four stoves and serve them at the golden moment |
+| Old town: pagoda | Bikash | **Changa Chet**: a Dashain kite fight |
+| Old town: bell pavilion | Baje Hari | **Bell Guardian**: ring the great bell in rhythm to banish spirits |
+| Old town: palace gate | Guard Bhim | **Royal Mint**: stamp silver and gold coins, let the fakes pass |
+| Old town: festival chariot | Kancha Dai | **Ratha Rush**: pull and balance a towering chariot through the city |
+| Old town: mythical tree | Lakhey | **Lantern Tree**: lead fireflies to light the lanterns |
+| Wind Hill | Pilot Sunita | **Thermal Rider**: circle in rising air with a paraglider and collect prayer flags |
+| Rice terraces | Ama Laxmi | **Terrace Flow**: open and close gates so every paddy stays wet but never floods |
+| Tea garden | Didi Pema | **Two Leaves & a Bud**: pick only the perfect tea sprigs |
+| White stupa | Ani Dolma | **Wheel Walker**: spin prayer wheels in rhythm as you walk around the stupa |
+| River ghat | Majhi Ram | **Ghat Ferry**: row passengers across a river full of logs and whirlpools |
+| Bee cliff | Guru Tek | **Honey Hunter**: swing a rope ladder, smoke the bees and cut the comb |
+| High pasture | Dorje | **Yak Round-Up**: herd yaks into the pen with your dog, away from the snow leopard |
+| Snow peak | Sherpa Ang | **Echo Peak**: bounce your shout off the cliffs to ring every gong, without starting avalanches |
 
-Town controls: arrow keys or WASD to walk, Up / Enter / Space to enter. On phones, tap a place or use the on-screen pad. The ambience button in the corner of each game turns the sound on or off.
+## Controls in the valley
 
-Each game lives in its own folder, so a bug in one never affects the others. `ambience.js` only decorates; if it fails, the games still run. High scores are saved in the browser.
+Arrow keys or WASD to walk, drag to turn the camera, mouse wheel to zoom. Enter, Space or E to play when you reach a keeper. M opens the map, where you can fast travel to any place. On phones, use the on-screen stick and the GO button.
+
+If a device can't show 3D, the page offers a simple list of all games and the older 2D town (`classic.html`).
+
+## How it's built
+
+Plain HTML, CSS and JavaScript, no install. The 3D valley (`index.html` + `world.js`) uses [three.js](https://threejs.org) (MIT licence, in `lib/`) with toon shading and outlines. Each game lives in its own folder, so a bug in one never affects the others. `ambience.js` only decorates the area around a game; if it fails, the game still runs. High scores are saved in the browser.

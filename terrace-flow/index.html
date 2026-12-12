@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Terrace Flow · Mini Arcade</title>
+<link rel="stylesheet" href="../arcade.css">
+</head>
+<body data-scene="valley">
+<main class="game">
+  <a class="back" href="../?from=terrace-flow">← Back to the valley</a>
+  <h1>Terrace Flow</h1>
+  <p class="sub">Ama Laxmi's rice terraces</p>
+  <div class="hud"><div><span>Harvest</span><b id="score">0</b></div><div><span>Hearts</span><b id="hearts">3</b></div><div><span>Best</span><b id="best">0</b></div></div>
+  <div class="frame"><canvas id="c" width="880" height="560"></canvas></div>
+  <p class="hint">Keys 1 to 6 or click a gate to open and close it. Keep every paddy wet, never flooded.</p>
+</main>
+<script src="../ambience.js"></script>
+<script>
+(() => {
+const GAME_ID = "terrace-flow";
+const cv = document.getElementById("c"), g = cv.getContext("2d"), W = 880, H = 560, TAU = Math.PI * 2, SERIF = "Cinzel, Georgia, serif";
+const DPR = Math.min(2, devicePixelRatio || 1); cv.width = W * DPR; cv.height = H * DPR; g.scale(DPR, DPR);
+const $ = id => document.getElementById(id), BEST = "arcade-best-" + GAME_ID; $("best").textContent = localStorage.getItem(BEST) || 0;
+const circ = (x, y, r, c) => { g.beginPath(); g.arc(x, y, Math.max(0, r), 0, TAU); g.fillStyle = c; g.fill(); };
+const ell = (x, y, rx, ry, c, rot = 0) => { g.beginPath(); g.ellipse(x, y, Math.abs(rx), Math.abs(ry), rot, 0, TAU); g.fillStyle = c; g.fill(); };
+const rect = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+const poly = (p, c) => { g.beginPath(); p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fillStyle = c; g.fill(); };
+const line = (x1, y1, x2, y2, c, w = 1) => { g.strokeStyle = c; g.lineWidth = w; g.lineCap = "round"; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); };
+const lin = (x1, y1, x2, y2, s) => { const r = g.createLinearGradient(x1, y1, x2, y2); s.forEach(([o, c]) => r.addColorStop(o, c)); return r; };
+const rad = (x, y, r0, r1, s) => { const r = g.createRadialGradient(x, y, r0, x, y, r1); s.forEach(([o, c]) => r.addColorStop(o, c)); return r; };
+const glow = (x, y, r, c, a = 1) => { g.save(); g.globalCompositeOperation = "lighter"; g.globalAlpha = Math.max(0, Math.min(1, a)); g.fillStyle = rad(x, y, 0, r, [[0, c], [1, "rgba(0,0,0,0)"]]); g.fillRect(x - r, y - r, r * 2, r * 2); g.restore(); };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+let ac = null; const au = () => { if (!ac) try { ac = new AudioContext(); } catch (e) {} };
+function tone(f, d = .2, type = "sine", v = .05, delay = 0) { if (!ac) return; const t0 = ac.currentTime + delay, o = ac.createOscillator(), gn = ac.createGain(); o.type = type; o.frequency.value = f; gn.gain.setValueAtTime(0, t0); gn.gain.linearRampToValueAtTime(v, t0 + .01); gn.gain.exponentialRampToValueAtTime(.0001, t0 + d); o.connect(gn).connect(ac.destination); o.start(t0); o.stop(t0 + d + .05); }
+let pops = []; const pop = (x, y, s, c = "#fff", t = 1.2) => pops.push({ x, y, s, c, t });
+function drawPops(dt) { pops.forEach(p => { p.t -= dt; p.y -= 26 * dt; g.globalAlpha = clamp(p.t * 2, 0, 1); g.font = `900 19px ${SERIF}`; g.textAlign = "center"; g.textBaseline = "alphabetic"; g.strokeStyle = "rgba(0,0,0,.65)"; g.lineWidth = 4; g.strokeText(p.s, p.x, p.y); g.fillStyle = p.c; g.fillText(p.s, p.x, p.y); g.globalAlpha = 1; }); pops = pops.filter(p => p.t > 0); }
+function overlay(title, lines, prompt, tint = "rgba(15,6,4,.72)") { g.fillStyle = tint; g.fillRect(0, 0, W, H); g.textAlign = "center"; g.textBaseline = "alphabetic"; g.fillStyle = "#f3c969"; g.font = `900 44px ${SERIF}`; g.fillText(title, W / 2, 200); g.fillStyle = "#f5e8cc"; g.font = `500 20px Georgia, serif`; lines.forEach((l, i) => g.fillText(l, W / 2, 250 + i * 30)); g.fillStyle = "#fff"; g.font = `700 16px ${SERIF}`; g.fillText(prompt, W / 2, 350); }
+function saveBest(s) { const b = +localStorage.getItem(BEST) || 0; if (s > b) { localStorage.setItem(BEST, s); $("best").textContent = s; } }
+function hudSet(k, v) { const e = $(k); if (e) e.textContent = v; }
+function bar(x, y, w, h, f, c, label) { rect(x, y, w, h, "rgba(0,0,0,.5)"); rect(x, y, w * clamp(f, 0, 1), h, c); g.strokeStyle = "rgba(255,255,255,.35)"; g.lineWidth = 1; g.strokeRect(x + .5, y + .5, w - 1, h - 1); if (label) { g.fillStyle = "#fff"; g.font = `700 11px ${SERIF}`; g.textAlign = "left"; g.fillText(label, x, y - 5); } }
+const toXY = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height]; };
+function run(update, draw) { let last = performance.now(); const f = now => { const dt = clamp((now - last) / 1000, 0, .05); last = now; update(dt); draw(dt); requestAnimationFrame(f); }; requestAnimationFrame(f); }
+
+// six terraces down a hillside; open and close the sluice gates to keep every field in the green band
+const N = 6, BAND = [.62, .9];
+let state = "ready", T = 0, fields, hearts, score, inflow, weather, weatherT, drops, growTotal;
+const F = i => ({ x: i % 2 ? 470 : 110, y: 90 + i * 72, w: 300 });
+function reset() { fields = Array.from({ length: N }, () => ({ lvl: .35, open: false, grow: 0, flood: 0 })); hearts = 3; score = 0; inflow = .05; weather = "clear"; weatherT = 12; drops = []; hud(); }
+function hud() { hudSet("score", Math.floor(score)); hudSet("hearts", "💧".repeat(hearts) || "-"); }
+function toggle(i) { au(); if (state !== "play") return start(); const f = fields[i]; f.open = !f.open; tone(f.open ? 300 : 220, .1, "triangle", .05); }
+function start() { reset(); state = "play"; }
+function update(dt) {
+  T += dt; if (state !== "play") return;
+  weatherT -= dt; if (weatherT < 0) { const r = Math.random(); weather = r < .4 ? "rain" : r < .65 ? "dry" : "clear"; weatherT = 8 + Math.random() * 8; pop(W / 2, 60, weather === "rain" ? "MONSOON RAIN!" : weather === "dry" ? "HOT DRY WIND" : "CLEAR SKIES", weather === "rain" ? "#93c5fd" : "#fde68a", 1.8); }
+  inflow = Math.min(.14, .05 + T / 1500);
+  const rain = weather === "rain" ? .025 : 0, evap = weather === "dry" ? .018 : .006;
+  let carry = inflow * dt;
+  fields.forEach((f, i) => {
+    f.lvl += carry + rain * dt - evap * dt; carry = 0;
+    if (f.open) { const out = Math.min(f.lvl, .13 * dt); f.lvl -= out; carry = out; }
+    f.lvl = Math.max(0, f.lvl);
+    if (f.lvl >= BAND[0] && f.lvl <= BAND[1]) { score += dt * 10 * (1 + i * .1); f.grow = Math.min(1, f.grow + dt / 25); }
+    else if (f.lvl < .2) f.grow = Math.max(0, f.grow - dt / 40);
+    if (f.lvl > 1.05) { f.lvl = .55; f.flood = 1.2; hearts--; f.grow = Math.max(0, f.grow - .5); pop(F(i).x + 150, F(i).y, "FLOODED!", "#f87171"); tone(120, .5, "sawtooth", .06); if (hearts <= 0) { state = "over"; saveBest(Math.floor(score)); } }
+    f.flood = Math.max(0, f.flood - dt);
+    if (f.grow >= 1) { f.grow = 0; score += 150; pop(F(i).x + 150, F(i).y - 10, "HARVEST +150", "#fde047"); [523, 659, 784].forEach((n, k) => tone(n, .3, "triangle", .04, k * .08)); }
+  });
+  if (weather === "rain") for (let k = 0; k < 4; k++) drops.push({ x: Math.random() * W, y: -10 });
+  drops.forEach(d => d.y += 600 * dt); drops = drops.filter(d => d.y < H);
+  hud();
+}
+function draw(dt) {
+  g.fillStyle = lin(0, 0, 0, H, weather === "rain" ? [[0, "#5b6b80"], [1, "#9fb0c0"]] : [[0, "#7ec0ee"], [1, "#e8f4d0"]]); g.fillRect(0, 0, W, H);
+  g.fillStyle = "#9cc8a0"; g.beginPath(); g.moveTo(0, 120); for (let x = 0; x <= W; x += 20) g.lineTo(x, 110 - 40 * Math.sin(x / 130)); g.lineTo(W, H); g.lineTo(0, H); g.fill();
+  // the spring at the top
+  rect(70, 40, 60, 30, "#8a8078"); poly([[80, 60], [96, 52], [100, 70]], "#e8b04a"); for (let k = 0; k < 4; k++) circ(110, 70 + ((T * 90 + k * 8) % 30), 3, "#7dd3fc");
+  fields.forEach((f, i) => { const { x, y, w } = F(i), h = 54;
+    // terrace wall and field
+    poly([[x - 10, y + h], [x + w + 10, y + h], [x + w + 10, y + h + 14], [x - 10, y + h + 14]], "#8a6a3a");
+    rect(x, y, w, h, "#6b4a24"); rect(x, y, w, 6, "#4a3418");
+    const wl = Math.min(1.1, f.lvl), wh = (h - 8) * Math.min(1, wl);
+    g.fillStyle = f.flood ? "rgba(239,68,68,.6)" : lin(0, y + h - wh, 0, y + h, [[0, "rgba(125,211,252,.95)"], [1, "rgba(14,116,144,.95)"]]); g.fillRect(x + 4, y + h - wh, w - 8, wh);
+    if (wh > 4) for (let k = 0; k < 6; k++) line(x + 20 + k * 46 + Math.sin(T * 2 + k) * 6, y + h - wh + 2, x + 40 + k * 46 + Math.sin(T * 2 + k) * 6, y + h - wh + 2, "rgba(255,255,255,.6)", 1.5);
+    // band marks
+    const by0 = y + h - (h - 8) * BAND[0], by1 = y + h - (h - 8) * BAND[1];
+    g.setLineDash([5, 4]); line(x + 2, by0, x + w - 2, by0, "rgba(134,239,172,.9)", 1.5); line(x + 2, by1, x + w - 2, by1, "rgba(134,239,172,.9)", 1.5); g.setLineDash([]);
+    // rice seedlings
+    for (let k = 0; k < 14; k++) { const sx = x + 14 + k * 20, sh = 4 + f.grow * 22; line(sx, y + h - 4, sx - 3, y + h - 4 - sh, f.grow > .8 ? "#facc15" : "#22c55e", 2); line(sx, y + h - 4, sx + 3, y + h - 4 - sh * .9, f.grow > .8 ? "#eab308" : "#16a34a", 2); }
+    bar(x, y - 10, 90, 5, f.grow, "#fde047");
+    // sluice gate on the downhill side
+    const gx = i % 2 ? x - 4 : x + w - 8; rect(gx - 4, y + 16, 16, h - 16, "#3a2410"); rect(gx - 2, f.open ? y + 2 : y + 24, 12, 30, f.open ? "#a16207" : "#ca8a04");
+    g.fillStyle = "#fff"; g.font = `900 14px ${SERIF}`; g.textAlign = "center"; g.fillText(i + 1, gx + 4, y + 14);
+    if (f.open && f.lvl > .01) { const tx = i % 2 ? x - 10 : x + w + 6, ty = y + h; const nxt = i < N - 1 ? F(i + 1).y : H; for (let k = 0; k < 8; k++) circ(tx + Math.sin(T * 9 + k) * 2, ty + ((T * 180 + k * 12) % (nxt - ty + 10)), 3, "rgba(125,211,252,.9)"); }
+  });
+  drops.forEach(d => line(d.x, d.y, d.x - 2, d.y + 10, "rgba(200,220,255,.7)", 1));
+  g.fillStyle = "#1f2937"; g.font = `700 12px ${SERIF}`; g.textAlign = "right"; g.fillText("KEEP WATER BETWEEN THE GREEN LINES", W - 14, 24);
+  drawPops(dt);
+  if (state === "ready") overlay("TERRACE FLOW", ["Water pours in at the top. Open a gate (keys 1-6 or tap a field)", "to let it run down. Fill every field to the green band. Flood none."], "PRESS SPACE OR TAP TO BEGIN", "rgba(10,30,20,.65)");
+  if (state === "over") overlay("THE FIELDS ARE FLOODED", [`Score ${Math.floor(score)}`], "PRESS SPACE OR TAP TO PLANT AGAIN", "rgba(10,30,20,.65)");
+}
+reset(); run(update, draw);
+addEventListener("keydown", e => { if (e.key === " ") { e.preventDefault(); au(); if (state !== "play") start(); } if ("123456".includes(e.key) && e.key) toggle(+e.key - 1); });
+cv.addEventListener("pointerdown", e => { au(); if (state !== "play") return start(); const [x, y] = toXY(e); fields.forEach((f, i) => { const p = F(i); if (x > p.x - 20 && x < p.x + p.w + 20 && y > p.y - 12 && y < p.y + 70) toggle(i); }); });
+
+})();
+</script>
+</body>
+</html>
