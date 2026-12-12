@@ -1,6 +1,6 @@
 # Mini Arcade
 
-Six original browser arcade games by Bibhushit Dhungana. Pure HTML, CSS and JavaScript, no install.
+Six original browser arcade games by Bibhushit Dhungana. Walk your character down Arcade Street at night and step into a house to play. Pure HTML, CSS and JavaScript, no install.
 
 | Game | What it is |
 |---|---|

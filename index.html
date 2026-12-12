@@ -4,73 +4,23 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Mini Arcade</title>
-  <meta name="description" content="Six original browser arcade games by Bibhushit Dhungana.">
+  <meta name="description" content="Walk down Arcade Street and step into six original retro games, by Bibhushit Dhungana.">
   <link rel="stylesheet" href="arcade.css">
   <style>
-    #stars { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; border: 0; box-shadow: none; border-radius: 0; background: transparent; }
-    .lobby { max-width: 1040px; margin: 0 auto; padding: 30px 6px 60px; text-align: center; }
-    .title { font-family: var(--px); font-size: clamp(2rem, 9vw, 4.6rem); line-height: 1.15; letter-spacing: .04em;
-      color: #fff; text-shadow: 0 0 8px #fff, 0 0 20px var(--pink), 0 0 50px var(--pink), 5px 5px 0 #5b21b6; animation: pulse 2.4s ease-in-out infinite; }
-    .title span { color: var(--neon); text-shadow: 0 0 8px var(--neon), 0 0 30px var(--neon), 5px 5px 0 #b45309; }
-    @keyframes pulse { 50% { filter: brightness(1.25); } }
-    .coin { font-family: var(--px); font-size: .8rem; color: var(--cyan); margin: 22px 0 6px; animation: blink 1s steps(1) infinite; text-shadow: 0 0 10px var(--cyan); }
-    @keyframes blink { 50% { opacity: 0; } }
-    .sub { color: #a5a8c8; margin-bottom: 34px; }
-    .cabinets { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 22px; text-align: left; }
-    .cab { position: relative; background: linear-gradient(180deg, #170b38, #0a0520); border: 3px solid var(--c); border-radius: 8px; padding: 0 0 18px;
-      text-decoration: none; color: #fff; display: flex; flex-direction: column; overflow: hidden;
-      box-shadow: 0 0 0 3px #000, 0 0 18px -4px var(--c), 0 8px 0 #000; transition: transform .15s, box-shadow .15s; }
-    .cab:hover { transform: translateY(-6px) scale(1.02); box-shadow: 0 0 0 3px #000, 0 0 40px -2px var(--c), 0 14px 0 #000; }
-    .screen { height: 120px; display: grid; place-items: center; font-size: 3.4rem; position: relative;
-      background: radial-gradient(circle, color-mix(in srgb, var(--c) 35%, transparent), transparent 70%), #000;
-      border-bottom: 3px solid var(--c); }
-    .screen::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(0deg, rgba(0,0,0,.35) 0 2px, transparent 2px 4px); }
-    .cab:hover .screen span { animation: bounce .5s ease-in-out infinite alternate; }
-    @keyframes bounce { to { transform: translateY(-8px) rotate(-6deg); } }
-    .cab h2 { font-family: var(--px); font-size: .78rem; color: var(--c); text-shadow: 0 0 10px var(--c); padding: 16px 16px 8px; line-height: 1.5; }
-    .cab p { color: #b5b8d0; font-size: .88rem; line-height: 1.45; padding: 0 16px; flex: 1; }
-    .cab .best { font-family: var(--px); font-size: .55rem; color: var(--neon); padding: 12px 16px 10px; }
-    .cab .play { margin: 0 16px; align-self: flex-start; font-family: var(--px); font-size: .6rem; background: var(--c); color: #000; padding: 8px 12px; border-radius: 3px; box-shadow: 0 3px 0 #000; }
-    footer { font-family: var(--px); font-size: .5rem; color: #6b6f90; margin-top: 50px; line-height: 2; }
+    body { padding: 12px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+    #world { width: min(100%, calc((100vh - 170px) * 16 / 9), 1280px); aspect-ratio: 16 / 9; image-rendering: pixelated; image-rendering: crisp-edges; cursor: pointer; }
+    .controls { display: flex; gap: 10px; align-items: center; }
+    .controls button { width: 64px; height: 56px; font-size: 1rem; }
+    #quick { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+    #quick button { background: rgba(0,0,0,.5); }
+    .hint { font-size: .8rem; }
   </style>
 </head>
 <body>
-  <canvas id="stars"></canvas>
-  <div class="lobby">
-    <h1 class="title">MINI<br><span>ARCADE</span></h1>
-    <p class="coin">▶ INSERT COIN ◀</p>
-    <p class="sub">Six original games. No downloads, no sign-up. High scores saved on this device.</p>
-    <div class="cabinets" id="cabs"></div>
-    <footer>© 2026 BIBHUSHIT DHUNGANA · ALL GAMES ORIGINAL<br>HI-SCORES STORED LOCALLY</footer>
-  </div>
-  <script>
-    const GAMES = [
-      ["momo-maze", "🥟", "Momo Maze", "#ffd23f", "Eat every momo in the maze while chili monsters chase you. Grab achar to fight back.", "pts"],
-      ["pool", "🎱", "8-Ball Pool", "#22ff88", "Aim, pull back and shoot. Play the computer or a friend on the same screen.", "wins"],
-      ["brick-breaker", "🧱", "Brick Breaker", "#ff8a1f", "Smash every brick with power-ups, multi-ball and tougher levels.", "pts"],
-      ["paddle-duel", "🏓", "Paddle Duel", "#22e4ff", "First to 7 against a computer that gets sharper on Hard.", "wins"],
-      ["kite-run", "🪁", "Kite Run", "#ff2e88", "Fly your kite between temple towers over Kathmandu, one tap at a time.", "pts"],
-      ["minefield", "💣", "Minefield", "#b46bff", "Use the numbers to find every hidden mine. Three board sizes.", "time"],
-    ];
-    document.getElementById("cabs").innerHTML = GAMES.map(([id, icon, name, color, desc, kind]) => {
-      let best = localStorage.getItem("arcade-best-" + id);
-      if (kind === "time") { const t = [0, 1, 2].map(l => localStorage.getItem("arcade-best-minefield-" + l)).filter(Boolean); best = t.length ? "FASTEST " + Math.min(...t) + "S" : null; }
-      else if (best) best = (kind === "wins" ? "WINS " : "HI ") + best;
-      return `<a class="cab" href="${id}/" style="--c:${color}"><div class="screen"><span>${icon}</span></div><h2>${name}</h2><p>${desc}</p>
-        <span class="best">${best ? "🏆 " + best : "NO SCORE YET"}</span><span class="play">PLAY ▶</span></a>`;
-    }).join("");
-
-    // starfield
-    const cv = document.getElementById("stars"), ctx = cv.getContext("2d");
-    let stars = [];
-    function size() { cv.width = innerWidth; cv.height = innerHeight; stars = Array.from({ length: 160 }, () => ({ x: Math.random() * cv.width, y: Math.random() * cv.height, z: Math.random() * 2 + .3 })); }
-    addEventListener("resize", size); size();
-    (function tick() {
-      ctx.clearRect(0, 0, cv.width, cv.height);
-      stars.forEach(s => { s.y += s.z * 0.6; if (s.y > cv.height) { s.y = 0; s.x = Math.random() * cv.width; }
-        ctx.fillStyle = `rgba(255,255,255,${0.3 + s.z / 3})`; ctx.fillRect(s.x, s.y, s.z, s.z); });
-      requestAnimationFrame(tick);
-    })();
-  </script>
+  <canvas id="world"></canvas>
+  <div class="controls touch-only"><button data-k="left">◀</button><button data-k="up" class="primary">▲</button><button data-k="right">▶</button></div>
+  <p class="hint">Walk with ← → (or A / D). Stand at a door and press ↑, Enter or Space to go inside. You can also click or tap a house to walk there.</p>
+  <div id="quick"></div>
+  <script src="world.js"></script>
 </body>
 </html>
