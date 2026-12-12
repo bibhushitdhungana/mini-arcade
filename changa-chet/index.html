@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Changa Chet · Mini Arcade</title>
+<link rel="stylesheet" href="../arcade.css">
+</head>
+<body data-scene="rooftops">
+<main class="game">
+  <a class="back" href="../?from=changa-chet">← Back to the town square</a>
+  <h1>Changa Chet</h1>
+  <p class="sub">Up on Bikash's rooftop, the Dashain sky full of kites</p>
+  <div class="hud"><div><span>Score</span><b id="score">0</b></div><div><span>Wave</span><b id="wave">1</b></div><div><span>Best</span><b id="best">0</b></div></div>
+  <div class="frame"><canvas id="c" width="880" height="560"></canvas></div>
+  <p class="hint">Steer your kite with the mouse, a finger, or the arrow keys. When your string crosses a rival's string, keep your kite moving fast to saw through it. Hold still and they cut you. Each fight wears down your glass string (manja). Catch the loose kites that drift away to restore it.</p>
+</main>
+<script src="../ambience.js"></script>
+<script>
+(() => {
+const cv = document.getElementById("c"), g = cv.getContext("2d"), W = 880, H = 560, TAU = Math.PI * 2, SERIF = "Cinzel, Georgia, serif";
+const DPR = Math.min(2, devicePixelRatio || 1); cv.width = W * DPR; cv.height = H * DPR; g.scale(DPR, DPR);
+const $ = id => document.getElementById(id), BEST = "arcade-best-changa-chet"; $("best").textContent = localStorage.getItem(BEST) || 0;
+const circ = (x, y, r, c) => { g.beginPath(); g.arc(x, y, Math.max(0, r), 0, TAU); g.fillStyle = c; g.fill(); };
+const ell = (x, y, rx, ry, c) => { g.beginPath(); g.ellipse(x, y, Math.abs(rx), Math.abs(ry), 0, 0, TAU); g.fillStyle = c; g.fill(); };
+const rect = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+const poly = (p, c) => { g.beginPath(); p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fillStyle = c; g.fill(); };
+const ANCHOR = [96, 446];
+// painted backdrop
+const bg = document.createElement("canvas"); bg.width = W * DPR; bg.height = H * DPR;
+(() => { const x = bg.getContext("2d"); x.scale(DPR, DPR); let gr = x.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, "#2f74c0"); gr.addColorStop(.55, "#8cc4ec"); gr.addColorStop(1, "#ffe1ad"); x.fillStyle = gr; x.fillRect(0, 0, W, H);
+  gr = x.createRadialGradient(720, 90, 0, 720, 90, 260); gr.addColorStop(0, "rgba(255,250,220,.95)"); gr.addColorStop(.12, "rgba(255,240,190,.6)"); gr.addColorStop(1, "rgba(255,240,190,0)"); x.fillStyle = gr; x.fillRect(0, 0, W, H);
+  let s = 3; const r = () => (s = (s * 9301 + 49297) % 233280) / 233280;
+  const ridge = (b, a, c) => { x.beginPath(); x.moveTo(0, H); let y = b; for (let i = 0; i <= W; i += 8) { y += (r() - .5) * a; y = Math.max(b - a * 2, Math.min(b + a, y)); x.lineTo(i, y); } x.lineTo(W, H); x.fillStyle = c; x.fill(); };
+  ridge(330, 22, "#b9cde6"); for (let i = 0; i < 7; i++) { const px = 30 + i * 140 + r() * 50, top = 220 - r() * 50; const mg = x.createLinearGradient(0, top, 0, 330); mg.addColorStop(0, "rgba(255,255,255,.95)"); mg.addColorStop(.35, "rgba(235,242,252,.7)"); mg.addColorStop(1, "rgba(185,205,230,0)"); x.fillStyle = mg; x.beginPath(); x.moveTo(px - 90, 330); x.lineTo(px - 20, top + 20); x.lineTo(px, top); x.lineTo(px + 25, top + 26); x.lineTo(px + 100, 330); x.fill(); }
+  ridge(380, 12, "#93acc9");
+  for (let i = 0; i < 40; i++) { const px = r() * W, h = 20 + r() * 40, w = 20 + r() * 26; x.fillStyle = "#7d94b3"; x.fillRect(px, 420 - h, w, h + 40); x.beginPath(); x.moveTo(px - 4, 420 - h); x.lineTo(px + w / 2, 410 - h); x.lineTo(px + w + 4, 420 - h); x.fillStyle = "#6a7fa0"; x.fill(); }
+  [[250, 400], [600, 395]].forEach(([tx, ty]) => { for (let k = 0; k < 3; k++) { x.beginPath(); x.moveTo(tx - 30 + k * 8, ty - k * 22); x.lineTo(tx, ty - 22 - k * 22); x.lineTo(tx + 30 - k * 8, ty - k * 22); x.fillStyle = "#5b6f90"; x.fill(); } });
+  // near rooftops
+  for (let px = -20, i = 0; px < W; i++) { const w = 90 + r() * 70, h = 60 + r() * 50, y = H - h; x.fillStyle = i % 2 ? "#a3482a" : "#8f3b1f"; x.fillRect(px, y, w, h); x.fillStyle = "#4a1f0c"; x.fillRect(px - 6, y - 8, w + 12, 10);
+    for (let k = 0; k < 2; k++) { x.fillStyle = "#3a1608"; x.fillRect(px + 16 + k * 40, y + 22, 18, 22); x.fillStyle = "#ffcf8a"; x.fillRect(px + 19 + k * 40, y + 25, 12, 16); } px += w + 4; }
+  // our rooftop with the spool
+  x.fillStyle = "#6b2c12"; x.fillRect(0, 470, 190, 90); x.fillStyle = "#3a1608"; x.fillRect(-4, 462, 198, 10);
+})();
+let state = "ready", score = 0, wave = 1, lives = 3, manja = 1, T = 0, me, foes, loose, sparks, pops, target = [300, 220], keys = {}, respawn = 0;
+const KC = [["#ef4444", "#fde047"], ["#22c55e", "#f8fafc"], ["#8b5cf6", "#f472b6"], ["#f97316", "#1e3a8a"], ["#0ea5e9", "#facc15"], ["#111827", "#ef4444"]];
+function newMe() { me = { x: 300, y: 220, vx: 0, vy: 0, pull: 0, safe: 1.5, dead: 0 }; target = [300, 220]; }
+function newWave() {
+  foes = []; const n = Math.min(5, wave);
+  for (let i = 0; i < n; i++) { const ax = 420 + i * (420 / Math.max(1, n)) + Math.random() * 40;
+    foes.push({ ax, ay: 470 + Math.random() * 20, cx: 380 + Math.random() * 420, cy: 110 + Math.random() * 180, x: 0, y: 0, p: Math.random() * TAU, sp: .5 + Math.random() * .4 + wave * .05, power: Math.min(.85, .32 + wave * .06 + Math.random() * .08), cut: 0, col: KC[(i + wave) % KC.length], atk: 0, cool: 2 + Math.random() * 3 }); }
+}
+function reset() { score = 0; wave = 1; lives = 3; manja = 1; loose = []; sparks = []; pops = []; newMe(); newWave(); hud(); }
+function hud() { $("score").textContent = score; $("wave").textContent = wave; }
+let ac, saw, sawG; function au() { if (ac) return; try { ac = new AudioContext(); saw = ac.createOscillator(); saw.type = "sawtooth"; saw.frequency.value = 180; sawG = ac.createGain(); sawG.gain.value = 0; const f = ac.createBiquadFilter(); f.type = "bandpass"; f.frequency.value = 1400; saw.connect(f).connect(sawG).connect(ac.destination); saw.start(); } catch (e) {} }
+function tone(f, d, type = "sine", v = .06) { if (!ac) return; const t0 = ac.currentTime, o = ac.createOscillator(), gn = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f, t0); gn.gain.setValueAtTime(v, t0); gn.gain.exponentialRampToValueAtTime(.0001, t0 + d); o.connect(gn).connect(ac.destination); o.start(t0); o.stop(t0 + d); }
+function stringPts(ax, ay, kx, ky, sag) { const mx = (ax + kx) / 2, my = (ay + ky) / 2 + sag, pts = []; for (let i = 0; i <= 14; i++) { const t = i / 14; pts.push([(1 - t) ** 2 * ax + 2 * (1 - t) * t * mx + t * t * kx, (1 - t) ** 2 * ay + 2 * (1 - t) * t * my + t * t * ky]); } return pts; }
+function segX(a, b, c, d) { const r = [b[0] - a[0], b[1] - a[1]], s = [d[0] - c[0], d[1] - c[1]], den = r[0] * s[1] - r[1] * s[0]; if (!den) return null; const t = ((c[0] - a[0]) * s[1] - (c[1] - a[1]) * s[0]) / den, u = ((c[0] - a[0]) * r[1] - (c[1] - a[1]) * r[0]) / den; return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? [a[0] + t * r[0], a[1] + t * r[1]] : null; }
+function cross(P, Q) { for (let i = 0; i < P.length - 3; i++) for (let j = 0; j < Q.length - 1; j++) { const h = segX(P[i], P[i + 1], Q[j], Q[j + 1]); if (h) return h; } return null; }
+function update(dt) {
+  T += dt; sparks.forEach(s => { s.t -= dt; s.x += s.vx * dt; s.y += s.vy * dt; s.vy += 200 * dt; }); sparks = sparks.filter(s => s.t > 0);
+  pops.forEach(p => { p.t -= dt; p.y -= 24 * dt; }); pops = pops.filter(p => p.t > 0);
+  loose.forEach(l => { l.t += dt; l.x += (30 + Math.sin(l.t * 2) * 30) * dt; l.y += 22 * dt; l.r = Math.sin(l.t * 3) * .6; }); loose = loose.filter(l => l.t < 9 && l.y < H + 40);
+  let sawing = 0;
+  if (state === "play") {
+    if (keys.ArrowLeft) target[0] -= 420 * dt; if (keys.ArrowRight) target[0] += 420 * dt; if (keys.ArrowUp) target[1] -= 420 * dt; if (keys.ArrowDown) target[1] += 420 * dt;
+    target[0] = Math.max(170, Math.min(W - 20, target[0])); target[1] = Math.max(30, Math.min(380, target[1]));
+    if (me.dead) { me.dead += dt; me.x += 60 * dt; me.y += 40 * dt; if (me.dead > 1.8) { if (lives <= 0) return over(); newMe(); } }
+    else {
+      const ox = me.x, oy = me.y; me.vx += ((target[0] - me.x) * 30 - me.vx * 9) * dt; me.vy += ((target[1] - me.y) * 30 - me.vy * 9) * dt;
+      me.x += me.vx * dt + Math.sin(T * 2.2) * .3; me.y += me.vy * dt + Math.cos(T * 1.7) * .3;
+      const sp = Math.hypot(me.x - ox, me.y - oy) / dt; me.pull += (Math.min(1.25, sp / 320) - me.pull) * Math.min(1, dt * 8); me.safe -= dt;
+      loose.forEach(l => { if (!l.got && Math.hypot(l.x - me.x, l.y - me.y) < 34) { l.got = 1; l.t = 99; score += 50 * wave; manja = Math.min(1, manja + .35); pops.push({ x: l.x, y: l.y, t: 1.2, s: "+" + 50 * wave + "  MANJA RESTORED", c: "#a7f3d0" }); tone(988, .15); setTimeout(() => tone(1318, .2), 80); hud(); } });
+    }
+    const mine = me.dead ? null : stringPts(...ANCHOR, me.x, me.y, 60 - me.pull * 40);
+    foes.forEach(f => {
+      f.p += dt * f.sp; f.cool -= dt;
+      let tx = f.cx + Math.cos(f.p) * 90, ty = f.cy + Math.sin(f.p * 1.6) * 50;
+      if (f.cool < 0 && !f.atk && !me.dead) { f.atk = 2.6; f.cool = 4 + Math.random() * 4 - wave * .3; }
+      if (f.atk > 0) { f.atk -= dt; const m = stringPts(...ANCHOR, me.x, me.y, 30)[9]; tx = m[0] + Math.sin(T * 3) * 30; ty = m[1] - 40; }
+      f.x += (tx - f.x) * Math.min(1, dt * (f.atk > 0 ? 1.4 : .8)); f.y += (ty - f.y) * Math.min(1, dt * (f.atk > 0 ? 1.4 : .8));
+      f.hit = null;
+      if (mine && me.safe <= 0) { const theirs = stringPts(f.ax, f.ay, f.x, f.y, 40), h = cross(mine, theirs);
+        if (h) { f.hit = h; sawing = 1; const eff = me.pull * (manja > 0 ? 1 : .35) + .05; f.cut += dt * (eff - f.power) * 3.2; manja = Math.max(0, manja - dt * .09);
+          if (Math.random() < .7) sparks.push({ x: h[0], y: h[1], vx: (Math.random() - .5) * 160, vy: -Math.random() * 120, t: .4 });
+          if (f.cut >= 1) { f.dead = 1; score += 100 * wave; loose.push({ x: f.x, y: f.y, t: 0, r: 0, col: f.col }); pops.push({ x: f.x, y: f.y - 30, t: 1.5, s: "CHANGA CHET!  +" + 100 * wave, c: "#fde047" }); tone(660, .2, "triangle"); setTimeout(() => tone(990, .3, "triangle"), 120); hud(); }
+          else if (f.cut <= -1) { f.cut = 0; lives--; me.dead = .01; pops.push({ x: me.x, y: me.y - 30, t: 1.5, s: "YOUR KITE IS CUT!", c: "#f87171" }); loose.push({ x: me.x, y: me.y, t: 0, r: 0, col: ["#fde047", "#dc2626"], mine: 1 }); tone(140, .6, "sawtooth", .07); } }
+        else f.cut *= Math.pow(.5, dt); }
+    });
+    foes = foes.filter(f => !f.dead);
+    if (!foes.length) { wave++; hud(); newWave(); pops.push({ x: W / 2, y: 200, t: 2, s: "WAVE " + wave, c: "#fff" }); }
+  }
+  if (sawG) sawG.gain.setTargetAtTime(sawing ? .03 : 0, ac.currentTime, .03);
+}
+function over() { state = "over"; const b = +localStorage.getItem(BEST) || 0; if (score > b) { localStorage.setItem(BEST, score); $("best").textContent = score; } }
+function kite(x, y, s, col, rot, tailT) {
+  g.save(); g.translate(x, y); g.rotate(rot); g.scale(s, s);
+  for (let i = 0; i < 6; i++) { const yy = 26 + i * 9, xx = Math.sin(tailT * 4 + i * .8) * (3 + i * 1.4); ell(xx, yy, 4, 2, i % 2 ? col[0] : col[1]); }
+  poly([[0, -24], [19, 0], [0, 24], [-19, 0]], col[0]); poly([[0, -24], [19, 0], [0, 0]], col[1]); poly([[0, 24], [-19, 0], [0, 0]], col[1]);
+  g.strokeStyle = "rgba(0,0,0,.45)"; g.lineWidth = 1.2; g.beginPath(); g.moveTo(0, -24); g.lineTo(0, 24); g.moveTo(-19, 0); g.quadraticCurveTo(0, -8, 19, 0); g.stroke();
+  circ(0, 0, 3.5, "#fff");
+  g.restore();
+}
+function drawString(pts, c, w) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); }
+function draw() {
+  g.drawImage(bg, 0, 0, W, H);
+  for (let i = 0; i < 4; i++) { const x = (T * (10 + i * 4) + i * 260) % (W + 260) - 130, y = 60 + i * 46; [[0, 0, 60, 16], [40, -10, 40, 15], [-40, -4, 44, 13]].forEach(([a, b, rx, ry]) => ell(x + a, y + b, rx, ry, "rgba(255,255,255,.82)")); }
+  // rivals' spools on the rooftops
+  foes.forEach(f => { drawString(stringPts(f.ax, f.ay, f.x, f.y, 40), "rgba(40,30,30,.55)", 1); rect(f.ax - 6, f.ay - 6, 12, 12, "#5a3a1a"); circ(f.ax, f.ay - 18, 7, "#3a2a20"); });
+  // our string, glinting with glass
+  if (!me.dead) { const pts = stringPts(...ANCHOR, me.x, me.y, 60 - me.pull * 40); drawString(pts, `rgba(236,72,153,${.4 + manja * .5})`, 1.6); if (manja > .05) pts.forEach(([x, y], i) => { if ((i + Math.floor(T * 10)) % 4 === 0) circ(x, y, 1.4, "#fff"); }); }
+  loose.forEach(l => { if (l.got) return; g.strokeStyle = "rgba(40,30,30,.4)"; g.lineWidth = 1; g.beginPath(); g.moveTo(l.x, l.y + 20); g.quadraticCurveTo(l.x - 30, l.y + 80, l.x - 70 + Math.sin(l.t * 2) * 20, l.y + 140); g.stroke(); kite(l.x, l.y, .9, l.col, l.r + .8, T); if (!l.mine) { g.globalAlpha = .5 + Math.sin(T * 6) * .3; g.strokeStyle = "#a7f3d0"; g.lineWidth = 2; g.beginPath(); g.arc(l.x, l.y, 30, 0, TAU); g.stroke(); g.globalAlpha = 1; } });
+  foes.forEach(f => { kite(f.x, f.y, 1, f.col, Math.sin(T * 2 + f.p) * .2, T + f.p);
+    if (f.hit) { const k = f.cut; rect(f.hit[0] - 30, f.hit[1] - 24, 60, 7, "rgba(0,0,0,.55)"); rect(f.hit[0], f.hit[1] - 24, 30 * Math.max(0, k), 7, "#22c55e"); rect(f.hit[0] + 30 * Math.min(0, k), f.hit[1] - 24, -30 * Math.min(0, k), 7, "#ef4444"); circ(f.hit[0], f.hit[1], 4 + Math.random() * 3, "#fff7c2"); }
+    if (f.atk > 0) { g.fillStyle = "#b91c1c"; g.font = `900 16px ${SERIF}`; g.textAlign = "center"; g.fillText("!", f.x, f.y - 32); } });
+  if (!me.dead || me.dead < 1.8) { g.globalAlpha = me.safe > 0 && Math.floor(T * 10) % 2 ? .5 : 1; kite(me.x, me.y, 1.15, ["#fde047", "#dc2626"], me.vx / 900, T); g.globalAlpha = 1; }
+  sparks.forEach(s => circ(s.x, s.y, 1.8, "#fff3a0"));
+  // kite flyer on our roof (in black, long hair)
+  const hx = 70, hy = 470; g.fillStyle = "#0a0a0e"; g.beginPath(); g.moveTo(hx - 12, hy); g.lineTo(hx - 9, hy - 40); g.lineTo(hx + 9, hy - 40); g.lineTo(hx + 12, hy); g.fill();
+  g.beginPath(); g.moveTo(hx - 6, hy - 60); g.bezierCurveTo(hx - 16, hy - 50, hx - 14, hy - 30, hx - 12 + Math.sin(T * 3) * 2, hy - 18); g.lineTo(hx, hy - 30); g.lineTo(hx + 4, hy - 50); g.closePath(); g.fill();
+  circ(hx + 3, hy - 50, 8.5, "#e0aa80"); circ(hx + 8, hy - 51, 1.2, "#111"); g.fillStyle = "#0a0a0e"; g.beginPath(); g.moveTo(hx - 6, hy - 50); g.bezierCurveTo(hx - 8, hy - 64, hx + 12, hy - 66, hx + 12, hy - 54); g.quadraticCurveTo(hx + 4, hy - 58, hx - 2, hy - 54); g.lineTo(hx - 4, hy - 44); g.closePath(); g.fill();
+  g.strokeStyle = "#0a0a0e"; g.lineWidth = 5; g.lineCap = "round"; g.beginPath(); g.moveTo(hx + 4, hy - 34); g.lineTo(ANCHOR[0], ANCHOR[1]); g.stroke(); circ(ANCHOR[0], ANCHOR[1], 7, "#b45309"); circ(ANCHOR[0], ANCHOR[1], 3, "#ec4899");
+  // HUD on canvas: manja and kites left
+  g.fillStyle = "rgba(20,10,10,.55)"; g.fillRect(14, 14, 230, 50); g.fillStyle = "#fde68a"; g.font = `700 12px ${SERIF}`; g.textAlign = "left"; g.fillText("MANJA", 24, 34);
+  rect(84, 24, 150, 12, "rgba(255,255,255,.15)"); rect(84, 24, 150 * manja, 12, manja > .3 ? "#ec4899" : "#ef4444");
+  g.fillText("KITES", 24, 56); for (let i = 0; i < 3; i++) { g.globalAlpha = i < lives ? 1 : .2; kite(96 + i * 22, 52, .35, ["#fde047", "#dc2626"], 0, 0); } g.globalAlpha = 1;
+  if (!me.dead && me.pull > .2) { g.fillStyle = "rgba(255,255,255,.7)"; g.font = `700 11px ${SERIF}`; g.textAlign = "center"; g.fillText(me.pull > .6 ? "SAWING HARD" : "PULLING", me.x, me.y + 86); }
+  pops.forEach(p => { g.globalAlpha = Math.min(1, p.t * 2); g.font = `900 20px ${SERIF}`; g.textAlign = "center"; g.strokeStyle = "rgba(0,0,0,.6)"; g.lineWidth = 4; g.strokeText(p.s, p.x, p.y); g.fillStyle = p.c; g.fillText(p.s, p.x, p.y); g.globalAlpha = 1; });
+  if (state !== "play") {
+    g.fillStyle = "rgba(10,20,40,.6)"; g.fillRect(0, 0, W, H); g.textAlign = "center";
+    g.fillStyle = "#fde68a"; g.font = `900 48px ${SERIF}`; g.fillText(state === "ready" ? "CHANGA CHET" : "ALL KITES LOST", W / 2, 200);
+    g.fillStyle = "#fff"; g.font = `500 20px Georgia, serif`;
+    if (state === "ready") { g.fillText("Cross a rival's string and keep moving to cut it.", W / 2, 250); g.fillText("Stand still while strings touch and yours gets cut instead.", W / 2, 280); }
+    else g.fillText(`Score ${score}  ·  Reached wave ${wave}`, W / 2, 252);
+    g.font = `700 16px ${SERIF}`; g.fillText("PRESS SPACE OR TAP TO " + (state === "ready" ? "FLY" : "FLY AGAIN"), W / 2, 340);
+  }
+}
+let last = performance.now();
+function frame(now) { const dt = Math.max(0, Math.min(.05, (now - last) / 1000)); last = now; update(dt); draw(); requestAnimationFrame(frame); }
+reset(); requestAnimationFrame(frame);
+function start() { reset(); state = "play"; }
+addEventListener("keydown", e => { if (e.key.startsWith("Arrow") || e.key === " ") e.preventDefault(); au(); keys[e.key] = true; if (state !== "play" && (e.key === " " || e.key === "Enter")) start(); });
+addEventListener("keyup", e => keys[e.key] = false);
+const toXY = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height]; };
+cv.addEventListener("pointermove", e => { if (state === "play") target = toXY(e); });
+cv.addEventListener("pointerdown", e => { au(); if (state !== "play") return start(); target = toXY(e); });
+})();
+</script>
+</body>
+</html>

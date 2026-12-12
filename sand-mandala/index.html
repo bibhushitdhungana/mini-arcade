@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sand Mandala · Mini Arcade</title>
+<link rel="stylesheet" href="../arcade.css">
+</head>
+<body data-scene="monastery">
+<main class="game">
+  <a class="back" href="../?from=sand-mandala">← Back to the town square</a>
+  <h1>Sand Mandala</h1>
+  <p class="sub">Inside Lama Tenzin's monastery, by butter-lamp light</p>
+  <div class="hud"><div><span>Score</span><b id="score">0</b></div><div><span>Mandala</span><b id="level">1</b></div><div><span>Best</span><b id="best">0</b></div></div>
+  <div class="frame"><canvas id="c" width="880" height="560"></canvas></div>
+  <p class="hint">The rings turn. Sand falls from the golden funnel at the top. Pick a ring with ↑ ↓, pick a colour with ← → or 1-4, and hold Space to pour. Fill each tinted tile with its colour and keep the dark tiles clean. On touch: tap a bowl, then press and hold on a ring.</p>
+</main>
+<script src="../ambience.js"></script>
+<script>
+(() => {
+const cv = document.getElementById("c"), g = cv.getContext("2d"), W = 880, H = 560, TAU = Math.PI * 2;
+const DPR = Math.min(2, devicePixelRatio || 1); cv.width = W * DPR; cv.height = H * DPR; g.scale(DPR, DPR);
+const CX = 470, CY = 290, SERIF = "Cinzel, Georgia, serif";
+const RINGS = [[62, 102, 8], [108, 148, 12], [154, 194, 16], [200, 242, 20]];
+const COLS = ["#e0412b", "#f2b01e", "#17a398", "#3456c8"], NAMES = ["Crimson", "Saffron", "Turquoise", "Lapis"];
+const $ = id => document.getElementById(id);
+const BEST = "arcade-best-sand-mandala"; $("best").textContent = localStorage.getItem(BEST) || 0;
+const circ = (x, y, r, c) => { g.beginPath(); g.arc(x, y, Math.max(0, r), 0, TAU); g.fillStyle = c; g.fill(); };
+const sector = (r0, r1, a0, a1) => { g.beginPath(); g.arc(CX, CY, r1, a0, a1); g.arc(CX, CY, r0, a1, a0, true); g.closePath(); };
+// sand grain texture
+const grain = document.createElement("canvas"); grain.width = grain.height = 512; { const x = grain.getContext("2d"); for (let i = 0; i < 26000; i++) { x.fillStyle = Math.random() < .5 ? "rgba(0,0,0,.22)" : "rgba(255,255,255,.22)"; x.fillRect(Math.random() * 512, Math.random() * 512, 1.3, 1.3); } }
+const wood = document.createElement("canvas"); wood.width = W; wood.height = H; { const x = wood.getContext("2d"); const gr = x.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, "#3a1d0c"); gr.addColorStop(1, "#22100a"); x.fillStyle = gr; x.fillRect(0, 0, W, H);
+  for (let i = 0; i < 90; i++) { x.strokeStyle = `rgba(${Math.random() < .5 ? "0,0,0" : "255,200,140"},${Math.random() * .06})`; x.lineWidth = 1 + Math.random() * 2; x.beginPath(); const y = Math.random() * H; x.moveTo(0, y); x.bezierCurveTo(W * .3, y + Math.random() * 20 - 10, W * .6, y + Math.random() * 20 - 10, W, y + Math.random() * 10 - 5); x.stroke(); } }
+
+let state = "ready", level = 1, score = 0, calm = 5, time = 0, timeMax = 50, rings = [], ringSel = 3, col = 0, pouring = false, sweepT = 0, flash = 0, msg = "", msgT = 0, cool = 0, T = 0, parts = [];
+const keys = {};
+function build() {
+  rings = RINGS.map(([r0, r1, n], i) => {
+    const m = [2, 4][Math.floor(Math.random() * 2)] * (i > 1 && level > 2 ? 2 : 1), ncol = Math.min(4, 1 + Math.floor((level + i) / 2));
+    const palette = [...COLS.keys()].sort(() => Math.random() - .5).slice(0, ncol);
+    let motif; do { motif = Array.from({ length: m }, () => Math.random() < .3 ? -1 : palette[Math.floor(Math.random() * ncol)]); } while (motif.every(v => v < 0));
+    const dir = i % 2 ? -1 : 1, sp = (.22 + level * .07) * (1 + i * .12) * (Math.random() < .2 && level > 2 ? -1 : 1);
+    return { r0, r1, n, rot: Math.random() * TAU, w: dir * Math.min(sp, 1.1), segs: Array.from({ length: n }, (_, j) => ({ t: motif[j % motif.length], f: 0, done: false, mess: 0 })) };
+  });
+  timeMax = Math.max(32, 56 - level * 3); time = timeMax;
+}
+function total() { let a = 0, d = 0; rings.forEach(r => r.segs.forEach(s => { if (s.t >= 0) { a++; if (s.done) d++; } })); return [d, a]; }
+function start() { level = 1; score = 0; calm = 5; build(); state = "play"; hud(); }
+function hud() { $("score").textContent = score; $("level").textContent = level; }
+
+// ----- audio -----
+let ac, hiss, hissG;
+function au() { if (ac) return; try { ac = new AudioContext(); const b = ac.createBuffer(1, ac.sampleRate, ac.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; hiss = ac.createBufferSource(); hiss.buffer = b; hiss.loop = true; const f = ac.createBiquadFilter(); f.type = "highpass"; f.frequency.value = 2500; hissG = ac.createGain(); hissG.gain.value = 0; hiss.connect(f).connect(hissG).connect(ac.destination); hiss.start(); } catch (e) {} }
+function ping(f, d = 1.2, v = .06, type = "sine") { if (!ac) return; const t0 = ac.currentTime; [1, 2.7].forEach((m, i) => { const o = ac.createOscillator(), gn = ac.createGain(); o.type = type; o.frequency.value = f * m; gn.gain.setValueAtTime(v / (i * 3 + 1), t0); gn.gain.exponentialRampToValueAtTime(.0001, t0 + d); o.connect(gn).connect(ac.destination); o.start(t0); o.stop(t0 + d); }); }
+
+function segUnder(r) { const a = ((-Math.PI / 2 - r.rot) % TAU + TAU) % TAU; return Math.floor(a / (TAU / r.n)) % r.n; }
+function update(dt) {
+  T += dt; flash = Math.max(0, flash - dt * 2); msgT -= dt; cool -= dt;
+  if (state === "sweep") { sweepT += dt; rings.forEach(r => r.rot += r.w * dt * (1 + sweepT * 4)); if (sweepT > 2.6) { level++; build(); state = "play"; hud(); } }
+  if (state !== "play") { hissG && hissG.gain.setTargetAtTime(0, ac.currentTime, .05); return; }
+  time -= dt; if (time <= 0) return over("The incense burned out");
+  rings.forEach(r => r.rot += r.w * dt);
+  const pour = pouring || keys[" "];
+  hissG && hissG.gain.setTargetAtTime(pour ? .05 : 0, ac.currentTime, .04);
+  if (pour) {
+    const r = rings[ringSel], s = r.segs[segUnder(r)], mid = (r.r0 + r.r1) / 2;
+    if (Math.random() < .9) parts.push({ x: CX + (Math.random() - .5) * 6, y: CY - mid - 34, vy: 140, life: .25, c: COLS[col], k: "fall" });
+    if (s.done) return;
+    if (s.t === col) { s.f += dt * 2.4; if (s.f >= 1) { s.f = 1; s.done = true; score += 10 * level; hud(); ping(330 * Math.pow(1.26, ringSel) * (1 + (segUnder(r) % 3) * .125), 1.4, .05);
+        for (let k = 0; k < 10; k++) parts.push({ x: CX, y: CY - mid, vx: (Math.random() - .5) * 120, vy: -Math.random() * 80, life: .8, c: "#fff3c4", k: "spark" });
+        const [d, a] = total(); if (d === a) { const bonus = Math.ceil(time) * 5 * level; score += bonus; hud(); msg = `Mandala complete  +${bonus}`; msgT = 2.4; state = "sweep"; sweepT = 0; ping(196, 5, .08); ping(294, 5, .05); } } }
+    else if (cool <= 0) { s.mess = 1; s.f = 0; calm--; flash = 1; cool = 1; msg = s.t < 0 ? "Keep the dark tiles clean" : `This tile wants ${NAMES[s.t]}`; msgT = 1.4; ping(90, .5, .12, "triangle"); if (calm <= 0) over("Your calm is broken"); }
+  }
+}
+function over(why) { state = "over"; msg = why; const b = +localStorage.getItem(BEST) || 0; if (score > b) { localStorage.setItem(BEST, score); $("best").textContent = score; } }
+
+function draw() {
+  g.drawImage(wood, 0, 0, W, H);
+  // lamp light pooling on the table
+  let gr = g.createRadialGradient(CX, CY, 40, CX, CY, 360); gr.addColorStop(0, "rgba(255,200,120,.18)"); gr.addColorStop(1, "rgba(0,0,0,.4)"); g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  // base board of the mandala
+  circ(CX, CY, 262, "#120806"); circ(CX, CY, 256, "#e9dcc2"); g.save(); g.beginPath(); g.arc(CX, CY, 256, 0, TAU); g.clip(); g.globalAlpha = .5; g.drawImage(grain, CX - 256, CY - 256); g.restore();
+  // outer fire ring of petals
+  for (let k = 0; k < 40; k++) { const a = k / 40 * TAU + (state === "sweep" ? sweepT * 2 : 0); g.save(); g.translate(CX + Math.cos(a) * 249, CY + Math.sin(a) * 249); g.rotate(a + Math.PI / 2); g.beginPath(); g.moveTo(-6, 4); g.quadraticCurveTo(0, -12, 6, 4); g.fillStyle = k % 2 ? "#c2410c" : "#f59e0b"; g.fill(); g.restore(); }
+  const sw = state === "sweep" ? Math.min(1, sweepT / 2) : 0;
+  rings.forEach((r, i) => {
+    const step = TAU / r.n;
+    r.segs.forEach((s, j) => {
+      const a0 = r.rot + j * step + .012, a1 = a0 + step - .024;
+      let r0 = r.r0, r1 = r.r1; if (sw) { const k = sw * sw; r0 *= 1 - k; r1 *= 1 - k; }
+      sector(r0, r1, a0, a1);
+      if (s.t >= 0) { g.fillStyle = COLS[s.t]; g.globalAlpha = .38; g.fill(); g.globalAlpha = 1; if (!s.done && !s.f) { const m = (r0 + r1) / 2, am = (a0 + a1) / 2; circ(CX + Math.cos(am) * m, CY + Math.sin(am) * m, 3.2, COLS[s.t]); } } else { g.fillStyle = "rgba(48,24,12,.8)"; g.fill(); }
+      if (!s.done) { g.setLineDash([3, 4]); g.strokeStyle = s.t >= 0 ? "rgba(255,255,255,.55)" : "rgba(255,255,255,.12)"; g.lineWidth = 1; g.stroke(); g.setLineDash([]); }
+      if (s.f > 0) { sector(r1 - (r1 - r0) * s.f, r1, a0, a1); g.fillStyle = COLS[s.t >= 0 ? s.t : 0]; g.fill(); }
+      if (s.done) { sector(r0, r1, a0, a1); g.fillStyle = COLS[s.t]; g.fill(); const m = (r0 + r1) / 2, am = (a0 + a1) / 2; circ(CX + Math.cos(am) * m, CY + Math.sin(am) * m, (r1 - r0) * .14, "rgba(255,245,220,.75)"); }
+      if (s.mess > 0) { sector(r0, r1, a0, a1); g.fillStyle = `rgba(90,60,40,${s.mess * .7})`; g.fill(); s.mess = Math.max(0, s.mess - .006); }
+    });
+    if (i === ringSel && state === "play") { g.beginPath(); g.arc(CX, CY, r.r1 + 2, 0, TAU); g.arc(CX, CY, r.r0 - 2, 0, TAU, true); g.strokeStyle = "rgba(255,230,160,.55)"; g.lineWidth = 2; g.stroke(); }
+  });
+  g.save(); g.beginPath(); g.arc(CX, CY, 244, 0, TAU); g.clip(); g.globalAlpha = .35; g.globalCompositeOperation = "overlay"; g.drawImage(grain, CX - 256, CY - 256); g.restore();
+  // centre lotus grows with progress
+  const [d, a] = total(), prog = a ? d / a : 0;
+  circ(CX, CY, 56, "#f4ead6");
+  for (let k = 0; k < 8; k++) { g.save(); g.translate(CX, CY); g.rotate(k / 8 * TAU + T * .1); g.beginPath(); g.ellipse(0, -30, 10, 24, 0, 0, TAU); g.fillStyle = k / 8 < prog ? "#e0412b" : "rgba(224,65,43,.18)"; g.fill(); g.restore(); }
+  circ(CX, CY, 14, prog >= 1 ? "#f2b01e" : "#c9a050"); circ(CX, CY, 6, "#fff3c4");
+  // the golden funnel (chak-pur) above the chosen ring
+  if (state === "play") { const r = rings[ringSel], mid = (r.r0 + r.r1) / 2, tipY = CY - mid - 28;
+    const jig = (pouring || keys[" "]) ? Math.sin(T * 60) * 1.2 : 0;
+    g.beginPath(); g.moveTo(CX - 4 + jig, tipY); g.lineTo(CX + 4 + jig, tipY); g.lineTo(CX + 13, 0); g.lineTo(CX - 13, 0); g.closePath();
+    gr = g.createLinearGradient(CX - 13, 0, CX + 13, 0); gr.addColorStop(0, "#7a4b0a"); gr.addColorStop(.45, "#fbe3a0"); gr.addColorStop(1, "#8a5a12"); g.fillStyle = gr; g.fill();
+    for (let y = 12; y < tipY; y += 10) { g.fillStyle = "rgba(90,50,0,.45)"; g.fillRect(CX - 12 + y / tipY * 8, y, 24 - y / tipY * 16, 1.5); }
+    circ(CX + jig, tipY + 2, 3, COLS[col]);
+    g.beginPath(); g.moveTo(CX - 8, CY - mid - 8); g.lineTo(CX + 8, CY - mid - 8); g.lineTo(CX, CY - mid + 2); g.closePath(); g.fillStyle = "rgba(255,255,255,.6)"; g.fill(); }
+  // particles
+  for (let i = parts.length - 1; i >= 0; i--) { const p = parts[i]; p.life -= 1 / 60; if (p.k === "fall") p.y += p.vy / 60; else { p.x += p.vx / 60; p.y += p.vy / 60; p.vy += 3; }
+    g.globalAlpha = Math.max(0, p.life * 3); circ(p.x, p.y, p.k === "fall" ? 1.6 : 2, p.c); g.globalAlpha = 1; if (p.life <= 0) parts.splice(i, 1); }
+  // left: sand bowls
+  COLS.forEach((c, i) => { const x = 70, y = 140 + i * 90, on = i === col;
+    if (on) { g.beginPath(); g.arc(x, y, 38, 0, TAU); g.strokeStyle = "#f3c969"; g.lineWidth = 3; g.stroke(); }
+    g.beginPath(); g.ellipse(x, y + 8, 30, 20, 0, 0, Math.PI); g.fillStyle = "#6b4512"; g.fill(); g.beginPath(); g.ellipse(x, y + 8, 30, 9, 0, 0, TAU); g.fillStyle = "#3a2006"; g.fill();
+    g.beginPath(); g.ellipse(x, y + 4, 25, 12, 0, Math.PI, TAU); g.fillStyle = c; g.fill(); g.beginPath(); g.ellipse(x, y + 8, 26, 7, 0, 0, TAU); g.fill();
+    g.fillStyle = on ? "#fff3c4" : "#c9a87a"; g.font = `700 11px ${SERIF}`; g.textAlign = "center"; g.fillText(`${i + 1}  ${NAMES[i].toUpperCase()}`, x, y + 44); });
+  // right: incense stick timer and calm lotuses
+  const ix = 820, top = 110, len = 300, left = Math.max(0, time / timeMax);
+  g.fillStyle = "#5a3a1a"; g.fillRect(ix - 1.5, top, 3, len + 20); g.fillStyle = "#8a3a1a"; g.fillRect(ix - 3, top + len * (1 - left), 6, len * left);
+  const ey = top + len * (1 - left); circ(ix, ey, 3.5, "#ff7a1a"); circ(ix, ey, 7, "rgba(255,140,40,.25)");
+  for (let k = 0; k < 6; k++) { const s = (T * 20 + k * 14) % 80; g.globalAlpha = .35 * (1 - s / 80); circ(ix + Math.sin(T * 2 + k) * 6 + s * .1, ey - 6 - s, 2 + s / 14, "#ddd"); } g.globalAlpha = 1;
+  g.fillStyle = "#4a2a10"; g.fillRect(ix - 22, top + len + 18, 44, 14);
+  g.fillStyle = "#c9a87a"; g.font = `700 11px ${SERIF}`; g.textAlign = "center"; g.fillText("INCENSE", ix, top + len + 50); g.fillText("CALM", 70, 60);
+  for (let k = 0; k < 5; k++) { const x = 30 + k * 20, y = 82; g.fillStyle = k < calm ? "#f472b6" : "rgba(255,255,255,.12)"; for (let p = 0; p < 5; p++) { g.save(); g.translate(x, y); g.rotate((p - 2) * .45); g.beginPath(); g.ellipse(0, -5, 3, 7, 0, 0, TAU); g.fill(); g.restore(); } }
+  if (flash) { g.fillStyle = `rgba(180,30,20,${flash * .25})`; g.fillRect(0, 0, W, H); }
+  if (msgT > 0) { g.globalAlpha = Math.min(1, msgT * 2); g.fillStyle = "rgba(20,8,4,.75)"; g.fillRect(CX - 220, 506, 440, 36); g.fillStyle = "#fde68a"; g.font = `700 16px ${SERIF}`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(msg, CX, 524); g.textBaseline = "alphabetic"; g.globalAlpha = 1; }
+  if (state === "ready" || state === "over") {
+    g.fillStyle = "rgba(15,6,4,.72)"; g.fillRect(0, 0, W, H); g.textAlign = "center";
+    g.fillStyle = "#f3c969"; g.font = `900 44px ${SERIF}`; g.fillText(state === "ready" ? "SAND MANDALA" : "THE SAND IS SWEPT AWAY", W / 2, 210);
+    g.fillStyle = "#f5deb3"; g.font = `500 20px Georgia, serif`;
+    if (state === "ready") { g.fillText("Fill the tinted tiles with the right colour as the rings turn.", W / 2, 260); g.fillText("Every finished mandala is swept away, and a harder one begins.", W / 2, 290); }
+    else { g.fillText(msg + ".", W / 2, 260); g.fillText(`Score ${score}  ·  Mandalas finished ${level - 1}`, W / 2, 292); }
+    g.fillStyle = "#fff"; g.font = `700 16px ${SERIF}`; g.fillText("PRESS SPACE OR TAP TO " + (state === "ready" ? "BEGIN" : "TRY AGAIN"), W / 2, 350);
+  }
+}
+let last = performance.now();
+function frame(now) { const dt = Math.max(0, Math.min(.05, (now - last) / 1000)); last = now; update(dt); draw(); requestAnimationFrame(frame); }
+requestAnimationFrame(frame);
+
+addEventListener("keydown", e => {
+  if ([" ", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) e.preventDefault();
+  au();
+  if (state === "ready" || state === "over") { if (e.key === " " || e.key === "Enter") start(); return; }
+  keys[e.key] = true;
+  if (e.key === "ArrowUp") ringSel = Math.min(3, ringSel + 1);
+  if (e.key === "ArrowDown") ringSel = Math.max(0, ringSel - 1);
+  if (e.key === "ArrowLeft") col = (col + 3) % 4;
+  if (e.key === "ArrowRight") col = (col + 1) % 4;
+  if ("1234".includes(e.key)) col = +e.key - 1;
+});
+addEventListener("keyup", e => keys[e.key] = false);
+cv.addEventListener("pointerdown", e => {
+  au(); const r = cv.getBoundingClientRect(), x = (e.clientX - r.left) * W / r.width, y = (e.clientY - r.top) * H / r.height;
+  if (state === "ready" || state === "over") return start();
+  if (x < 140) { const i = Math.round((y - 140) / 90); if (i >= 0 && i < 4) col = i; return; }
+  const d = Math.hypot(x - CX, y - CY); const i = RINGS.findIndex(([r0, r1]) => d >= r0 - 3 && d <= r1 + 3); if (i >= 0) { ringSel = i; pouring = true; }
+});
+["pointerup", "pointercancel", "pointerleave"].forEach(ev => cv.addEventListener(ev, () => pouring = false));
+build();
+})();
+</script>
+</body>
+</html>

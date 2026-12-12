@@ -1,50 +1,43 @@
-/* Shared arcade look: neon, pixel font, CRT scanlines. Each game still runs if this file fails to load. */
-@import url("https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap");
+/* Shared look for the old-valley arcade. Every game still runs if this file fails to load. */
+@import url("https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;900&family=Cormorant+Garamond:wght@500;600&display=swap");
 * { box-sizing: border-box; margin: 0; }
-:root { --neon: #f5c542; --pink: #c2410c; --cyan: #fbbf77; --px: "Press Start 2P", monospace; }
+:root { --gold: #f3c969; --gold2: #c08a2a; --ink: #fdf3d7; --accent: #f59e0b; --serif: Cinzel, Georgia, serif; }
+html { background: #120609; }
 body {
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #05010f; color: #f2f2f2;
-  min-height: 100vh; padding: 16px; overflow-x: hidden;
-  background-color: #1a0b10;
-  background-image:
-    radial-gradient(ellipse at 50% -20%, rgba(194,65,12,.45) 0%, transparent 60%),
-    linear-gradient(transparent 55%, rgba(20,8,46,.6)),
-    repeating-linear-gradient(0deg, rgba(0,0,0,.35) 0 2px, transparent 2px 14px),
-    repeating-linear-gradient(90deg, rgba(0,0,0,.25) 0 2px, transparent 2px 28px),
-    linear-gradient(#3a160e, #24100c);
+  font-family: "Cormorant Garamond", Georgia, serif; font-size: 18px; color: var(--ink); min-height: 100vh; padding: 14px; overflow-x: hidden;
+  background: radial-gradient(ellipse at 50% 0%, #4a1a1a 0%, #1a0a0c 60%, #0d0507 100%);
 }
-/* CRT scanlines + vignette over everything */
-body::after {
-  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 99;
-  background: repeating-linear-gradient(0deg, rgba(0,0,0,.18) 0 1px, transparent 1px 3px),
-              radial-gradient(ellipse at center, transparent 60%, rgba(0,0,0,.55));
-  animation: flicker 6s infinite;
-}
-@keyframes flicker { 0%, 97%, 100% { opacity: 1; } 98% { opacity: .85; } }
-a { color: var(--neon); }
-.back { font-family: var(--px); font-size: .6rem; color: var(--cyan); text-decoration: none; text-shadow: 0 0 8px var(--cyan); }
-.back:hover { color: #fff; }
-.game { max-width: 720px; margin: 14px auto; display: flex; flex-direction: column; gap: 12px; align-items: center; }
+#ambience { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 0; pointer-events: none; display: block; border: 0; box-shadow: none; border-radius: 0; background: transparent; }
+body > *:not(#ambience):not(#sound) { position: relative; z-index: 1; }
+a { color: var(--gold); }
+.back { font-family: var(--serif); font-weight: 700; font-size: .8rem; letter-spacing: .08em; color: var(--gold); text-decoration: none; background: rgba(20,8,8,.6); padding: 7px 14px; border: 1px solid rgba(243,201,105,.4); border-radius: 30px; backdrop-filter: blur(4px); }
+.back:hover { color: #fff; border-color: var(--gold); }
+.game { max-width: 940px; margin: 6px auto; display: flex; flex-direction: column; gap: 12px; align-items: center; }
 .game h1 {
-  font-family: var(--px); font-size: clamp(1.1rem, 4vw, 1.7rem); letter-spacing: .08em; text-transform: uppercase; color: var(--neon);
-  text-shadow: 0 0 6px var(--neon), 0 0 22px rgba(255,210,63,.7), 3px 3px 0 var(--pink); text-align: center;
+  font-family: var(--serif); font-weight: 900; font-size: clamp(1.5rem, 4.5vw, 2.4rem); letter-spacing: .12em; text-transform: uppercase; text-align: center;
+  background: linear-gradient(180deg, #fff6d6 0%, #f3c969 45%, #b7791f 100%); -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 2px 0 #3a1a0a) drop-shadow(0 0 18px rgba(245,158,11,.45));
 }
-.hud { display: flex; gap: 22px; font-family: var(--px); font-size: .7rem; flex-wrap: wrap; justify-content: center; }
-.hud div { background: rgba(43,20,8,.8); border: 2px solid #d4af37; padding: 8px 12px; border-radius: 4px; box-shadow: 0 0 12px rgba(124,58,237,.4) inset; }
-.hud span { color: var(--cyan); margin-right: 6px; }
-.hud b { color: #fff; text-shadow: 0 0 6px #fff; }
-canvas {
-  display: block; max-width: 100%; height: auto; border-radius: 6px; background: #000; touch-action: none;
-  border: 4px solid #6b3a1c; box-shadow: 0 0 0 3px #d4af37, 0 0 0 6px #2b1408, 0 0 60px rgba(245,197,66,.25);
-}
-.hint { color: #9a9fb8; font-size: .85rem; text-align: center; max-width: 560px; line-height: 1.5; }
+.game .sub { font-style: italic; color: #f5deb3; margin-top: -8px; text-shadow: 0 1px 4px #000; text-align: center; }
+.hud { display: flex; gap: 12px; font-family: var(--serif); font-size: .85rem; flex-wrap: wrap; justify-content: center; }
+.hud div { background: linear-gradient(#3a1a0c, #22100a); border: 1px solid var(--gold2); padding: 7px 14px; border-radius: 6px; box-shadow: 0 4px 14px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,220,150,.2); }
+.hud span { color: #d6b47a; margin-right: 8px; font-weight: 500; }
+.hud b { color: #fff6d6; }
+.frame { position: relative; padding: 14px; border-radius: 12px; max-width: 100%;
+  background: linear-gradient(135deg, #7a4b14, #3a1d08 30%, #8a5a1a 50%, #3a1d08 70%, #7a4b14);
+  box-shadow: 0 0 0 2px #f3c969, 0 0 0 5px #2a1206, 0 20px 60px rgba(0,0,0,.7), 0 0 90px rgba(245,158,11,.18); }
+.frame::before, .frame::after { content: "✦"; position: absolute; top: 2px; font-size: 10px; color: #f3c969; left: 4px; }
+.frame::after { left: auto; right: 4px; }
+.frame canvas { display: block; max-width: 100%; height: auto; border-radius: 6px; background: #000; touch-action: none; box-shadow: inset 0 0 0 1px #000; }
+.hint { color: #e8d6b5; font-size: 1.02rem; text-align: center; max-width: 640px; line-height: 1.45; text-shadow: 0 1px 4px #000; background: rgba(15,6,6,.45); padding: 6px 14px; border-radius: 8px; }
 button {
-  font-family: var(--px); font-size: .62rem; background: #3a1a0c; color: #fde68a; border: 2px solid #d4af37; border-radius: 4px;
-  padding: 11px 14px; cursor: pointer; text-transform: uppercase; box-shadow: 0 4px 0 #000;
+  font-family: var(--serif); font-weight: 700; font-size: .72rem; letter-spacing: .06em; background: linear-gradient(#4a220e, #2a1206); color: #fde68a; border: 1px solid var(--gold2); border-radius: 6px;
+  padding: 10px 16px; cursor: pointer; text-transform: uppercase; box-shadow: 0 3px 0 #000;
 }
-button:hover { border-color: var(--cyan); box-shadow: 0 4px 0 #000, 0 0 14px rgba(34,228,255,.6); }
-button:active { transform: translateY(3px); box-shadow: 0 1px 0 #000; }
-button.primary { background: var(--neon); color: #111; border-color: #fff3; }
+button:hover { border-color: var(--gold); color: #fff; box-shadow: 0 3px 0 #000, 0 0 14px rgba(243,201,105,.45); }
+button:active { transform: translateY(2px); box-shadow: 0 1px 0 #000; }
+button.primary { background: linear-gradient(#f6d061, #c08a1f); color: #2a1206; border-color: #fff3; }
+#sound { position: fixed; top: 12px; right: 12px; z-index: 5; font-size: .65rem; padding: 7px 11px; background: rgba(20,8,8,.7); }
 .pad { display: grid; grid-template-columns: repeat(3, 64px); gap: 6px; justify-content: center; }
 .pad button { height: 54px; font-size: 1rem; }
 @media (hover: hover) and (pointer: fine) { .touch-only { display: none !important; } }

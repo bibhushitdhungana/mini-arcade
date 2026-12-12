@@ -1,0 +1,209 @@
+// Ambience: paints the room around each game (temple, kitchen, rooftops...) and plays soft background sound.
+// Purely decorative. If anything here fails, the game itself keeps running.
+(() => { try {
+const scene = document.body.dataset.scene || "monastery";
+const cv = document.createElement("canvas"); cv.id = "ambience"; document.body.prepend(cv);
+const g = cv.getContext("2d");
+let W = 0, H = 0, T = 0, stat = null;
+const TAU = Math.PI * 2;
+let seed = 1; const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+const lin = (x1, y1, x2, y2, s) => { const r = g.createLinearGradient(x1, y1, x2, y2); s.forEach(([o, c]) => r.addColorStop(o, c)); return r; };
+const rad = (x, y, r0, r1, s) => { const r = g.createRadialGradient(x, y, r0, x, y, r1); s.forEach(([o, c]) => r.addColorStop(o, c)); return r; };
+const circ = (x, y, r, c) => { g.beginPath(); g.arc(x, y, Math.max(0, r), 0, TAU); g.fillStyle = c; g.fill(); };
+const ell = (x, y, rx, ry, c) => { g.beginPath(); g.ellipse(x, y, Math.abs(rx), Math.abs(ry), 0, 0, TAU); g.fillStyle = c; g.fill(); };
+const rect = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+const poly = (p, c) => { g.beginPath(); p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fillStyle = c; g.fill(); };
+const line = (x1, y1, x2, y2, c, w) => { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); };
+const glow = (x, y, r, c, a = 1) => { g.save(); g.globalCompositeOperation = "lighter"; g.globalAlpha = Math.max(0, a); g.fillStyle = rad(x, y, 0, r, [[0, c], [1, "rgba(0,0,0,0)"]]); g.fillRect(x - r, y - r, r * 2, r * 2); g.restore(); };
+const flame = (x, y, s, t, k) => { const f = Math.sin(t * 13 + k * 7) * s * .25 + Math.sin(t * 7.3 + k) * s * .15;
+  poly([[x - s * .35, y], [x + s * .35, y], [x + f, y - s * 1.3]], "#ff8a1f"); poly([[x - s * .18, y], [x + s * .18, y], [x + f * .6, y - s * .75]], "#ffe59a"); };
+const P = []; // particles
+
+// ----- painters: each returns {base(), anim(t)} -----
+const S = {
+  monastery: {
+    base() {
+      g.fillStyle = lin(0, 0, 0, H, [[0, "#2a0808"], [.6, "#4a1010"], [1, "#1a0505"]]); g.fillRect(0, 0, W, H);
+      g.fillStyle = rad(W / 2, H * .35, 0, H * .8, [[0, "rgba(255,190,90,.28)"], [1, "rgba(0,0,0,0)"]]); g.fillRect(0, 0, W, H);
+      // wall murals: faint repeating lotus
+      seed = 4; g.globalAlpha = .12; for (let y = 40; y < H * .7; y += 90) for (let x = 40 + (y / 90 % 2) * 45; x < W; x += 90) { for (let k = 0; k < 8; k++) { g.save(); g.translate(x, y); g.rotate(k / 8 * TAU); ell(0, -12, 5, 12, "#f3c969"); g.restore(); } } g.globalAlpha = 1;
+      // pillars with gold capitals
+      const cols = Math.max(2, Math.round(W / 420)); for (let i = 0; i <= cols; i++) { const x = (i / cols) * W; if (Math.abs(x - W / 2) < 420) continue;
+        g.fillStyle = lin(x - 22, 0, x + 22, 0, [[0, "#5a0c0c"], [.5, "#b4231f"], [1, "#4a0808"]]); g.fillRect(x - 22, 0, 44, H);
+        rect(x - 34, H * .12, 68, 16, "#c08a2a"); rect(x - 28, H * .12 + 16, 56, 8, "#1d4ed8"); rect(x - 28, H * .12 + 24, 56, 5, "#16a34a"); }
+      // thangka scrolls
+      [[W * .12, H * .22], [W * .88, H * .22]].forEach(([x, y]) => { if (W < 900) return;
+        rect(x - 70, y - 10, 140, 6, "#3a1a0a"); rect(x - 60, y, 120, 170, "#1d4ed8"); rect(x - 50, y + 10, 100, 140, "#f5e6c8");
+        for (let r = 50; r > 4; r -= 9) circ(x, y + 78, r * .8, ["#b91c1c", "#f59e0b", "#0f766e", "#1d4ed8", "#f5e6c8"][(r / 9 | 0) % 5]);
+        ell(x, y + 70, 9, 12, "#e8b04a"); circ(x, y + 56, 6, "#e8b04a"); rect(x - 60, y + 170, 120, 10, "#b91c1c"); });
+      // altar shelf
+      g.fillStyle = lin(0, H * .82, 0, H, [[0, "#5a2a0a"], [1, "#2a1206"]]); g.fillRect(0, H * .82, W, H * .18); rect(0, H * .82, W, 5, "#c08a2a");
+    },
+    anim(t) {
+      const n = Math.floor(W / 60); for (let i = 0; i < n; i++) { const x = 30 + i * (W - 60) / (n - 1), y = H * .82;
+        poly([[x - 12, y], [x + 12, y], [x + 8, y + 16], [x - 8, y + 16]], "#d4a23a"); rect(x - 3, y + 16, 6, 8, "#a87a1f"); flame(x, y - 1, 12, t, i); glow(x, y - 8, 60, "rgba(255,170,70,.35)", .6 + Math.sin(t * 9 + i) * .15); }
+      if (Math.random() < .25) P.push({ x: W * (Math.random() < .5 ? .08 : .92), y: H * .8, a: 0, k: "smoke" });
+    },
+  },
+  kitchen: {
+    base() {
+      g.fillStyle = lin(0, 0, 0, H, [[0, "#3a1a0c"], [.5, "#7a4220"], [1, "#2a1206"]]); g.fillRect(0, 0, W, H);
+      seed = 8; for (let i = 0; i < 600; i++) { g.globalAlpha = .08; circ(rnd() * W, rnd() * H, rnd() * 3, rnd() < .5 ? "#000" : "#ffd29a"); } g.globalAlpha = 1;
+      for (let x = -40; x < W; x += 220) { rect(x, 0, 30, H, "#2a1206"); }
+      rect(0, H * .08, W, 26, "#3a1a0a");
+      // shelves with copper pots
+      [H * .26, H * .5].forEach((y, r) => { rect(0, y, W, 10, "#4a220e"); seed = 20 + r;
+        for (let x = 30; x < W; x += 70 + rnd() * 40) { if (Math.abs(x - W / 2) < 480) continue; const s = 16 + rnd() * 14;
+          ell(x, y - s, s, s * .85, "#b45f2a"); ell(x - s * .3, y - s * 1.2, s * .3, s * .4, "rgba(255,210,160,.4)"); rect(x - s * .7, y - s * 1.9, s * 1.4, 4, "#7a3a14"); } });
+      // garlic and chilli strings
+      for (let x = 60; x < W; x += 160) { if (Math.abs(x - W / 2) < 460) continue; line(x, H * .08 + 26, x, H * .2, "#5a3a1a", 1); for (let k = 0; k < 6; k++) ell(x, H * .1 + 30 + k * 12, 4, 7, k % 2 ? "#dc2626" : "#f1e7d0"); }
+      g.fillStyle = lin(0, H * .85, 0, H, [[0, "#2a1206"], [1, "#120804"]]); g.fillRect(0, H * .85, W, H * .15);
+    },
+    anim(t) {
+      for (let i = 0; i < 3; i++) { const x = W * (i === 0 ? .06 : i === 1 ? .94 : .5), y = H; glow(x, y, 260, "rgba(255,120,30,.5)", .5 + Math.sin(t * 6 + i) * .08);
+        if (i < 2) for (let k = 0; k < 5; k++) flame(x - 40 + k * 20, y, 30, t, k + i * 9); }
+      if (Math.random() < .5) P.push({ x: Math.random() * W, y: H, a: 0, k: "ember" });
+      if (Math.random() < .3) P.push({ x: W * (Math.random() < .5 ? .1 + Math.random() * .1 : .8 + Math.random() * .1), y: H * .8, a: 0, k: "steam" });
+    },
+  },
+  rooftops: {
+    base() {
+      g.fillStyle = lin(0, 0, 0, H, [[0, "#3b82c4"], [.6, "#93c5e8"], [1, "#fde2b0"]]); g.fillRect(0, 0, W, H);
+      seed = 2; let y = H * .72; const pts = [[0, H]]; for (let x = 0; x <= W; x += 10) { y += (rnd() - .5) * 18; y = Math.max(H * .6, Math.min(H * .78, y)); pts.push([x, y]); } pts.push([W, H]); poly(pts, "#9fb6d0");
+      // rooftops
+      seed = 11; for (let x = -30; x < W; x += 60 + rnd() * 60) { const h = 50 + rnd() * 90, w = 50 + rnd() * 50, yy = H - h;
+        rect(x, yy, w, h, rnd() < .5 ? "#9a3f22" : "#7f3218"); poly([[x - 10, yy], [x + w / 2, yy - 18], [x + w + 10, yy]], "#3a1a0a"); rect(x + 10, yy + 20, 10, 14, "#4a1f0c");
+        if (rnd() < .2) { const cx = x + w / 2; for (let k = 0; k < 3; k++) poly([[cx - 40 + k * 10, yy - 20 - k * 26], [cx, yy - 46 - k * 26], [cx + 40 - k * 10, yy - 20 - k * 26]], "#2a1206"); } }
+    },
+    anim(t) {
+      for (let i = 0; i < 4; i++) { const x = ((t * 8 + i * W / 3) % (W + 300)) - 150, y = 60 + i * 50; [[0, 0, 70, 18], [40, -10, 40, 16], [-40, -4, 46, 14]].forEach(([a, b, rx, ry]) => ell(x + a, y + b, rx, ry, "rgba(255,255,255,.7)")); }
+      for (let i = 0; i < 9; i++) { const kx = (i * 0.11 + .04) * W + Math.sin(t * .6 + i) * 30, ky = H * (.12 + (i % 4) * .1) + Math.cos(t * .8 + i * 2) * 14, s = .6 + (i % 3) * .25;
+        if (Math.abs(kx - W / 2) < 470 && ky > H * .05) continue;
+        g.strokeStyle = "rgba(255,255,255,.4)"; g.lineWidth = .8; g.beginPath(); g.moveTo(kx, ky + 14 * s); g.quadraticCurveTo(kx + 30, H * .7, kx + 60, H); g.stroke();
+        const c = ["#ec4899", "#f59e0b", "#22c55e", "#3b82f6", "#ef4444"][i % 5];
+        poly([[kx, ky - 16 * s], [kx + 13 * s, ky], [kx, ky + 16 * s], [kx - 13 * s, ky]], c); poly([[kx, ky - 16 * s], [kx + 13 * s, ky], [kx, ky]], "rgba(255,255,255,.35)"); }
+      for (let k = 0; k < 6; k++) { const bx = (t * 40 + k * 230) % (W + 60) - 30, by = H * .3 + k * 18 + Math.sin(t * 2 + k) * 6, f = Math.sin(t * 10 + k) * 4; g.strokeStyle = "#1e293b"; g.lineWidth = 1.5; g.beginPath(); g.moveTo(bx - 6, by - f); g.quadraticCurveTo(bx, by, bx + 6, by - f); g.stroke(); }
+    },
+  },
+  belltower: {
+    base() {
+      g.fillStyle = lin(0, 0, 0, H, [[0, "#2a1640"], [.55, "#a34a4a"], [1, "#f3a05a"]]); g.fillRect(0, 0, W, H);
+      g.fillStyle = rad(W / 2, H * .7, 0, H, [[0, "rgba(255,200,120,.35)"], [1, "rgba(0,0,0,0)"]]); g.fillRect(0, 0, W, H);
+      // temple silhouettes
+      seed = 5; for (let x = -40; x < W; x += 180 + rnd() * 80) { const cx = x + 60, by = H * .86; rect(cx - 50, by - 60, 100, 60, "#2a1020"); for (let k = 0; k < 3; k++) poly([[cx - 80 + k * 18, by - 60 - k * 40], [cx, by - 100 - k * 40], [cx + 80 - k * 18, by - 60 - k * 40]], "#1e0a18"); rect(cx - 2, by - 210, 4, 40, "#c08a2a"); }
+      g.fillStyle = lin(0, H * .85, 0, H, [[0, "#5a4a42"], [1, "#2a201c"]]); g.fillRect(0, H * .85, W, H * .15);
+      rect(0, 0, W, 34, "#2a1206"); rect(0, 30, W, 4, "#c08a2a");
+    },
+    anim(t) {
+      const n = Math.floor(W / 70); for (let i = 0; i < n; i++) { const x = 35 + i * 70; if (Math.abs(x - W / 2) < 380) continue; const a = Math.sin(t * 2 + i * .7) * .25; g.save(); g.translate(x, 34); g.rotate(a);
+        line(0, 0, 0, 30 + (i % 3) * 14, "#3a2a1a", 1.5); const y = 30 + (i % 3) * 14;
+        g.beginPath(); g.moveTo(-8, y); g.quadraticCurveTo(-9, y + 16, -13, y + 22); g.lineTo(13, y + 22); g.quadraticCurveTo(9, y + 16, 8, y); g.closePath(); g.fillStyle = lin(-13, 0, 13, 0, [[0, "#7a4b12"], [.4, "#f3c969"], [1, "#6b4512"]]); g.fill(); g.restore(); }
+      for (let k = 0; k < 7; k++) { const x = (t * 50 + k * 200) % (W + 80) - 40, y = H * .25 + Math.sin(t + k * 2) * 40 + k * 20, f = Math.sin(t * 14 + k) * 5;
+        ell(x, y, 7, 3.5, "#cbd5e1"); poly([[x - 2, y], [x + 3, y], [x, y - 6 - f]], "#e2e8f0"); }
+      const C = ["#2563eb", "#f8fafc", "#dc2626", "#16a34a", "#facc15"];
+      for (let row = 0; row < 2; row++) { const y0 = H * (.42 + row * .14); for (let i = 0; i < W / 22; i++) { const x = i * 22, y = y0 + Math.sin(i / (W / 22) * Math.PI) * 30; if (Math.abs(x - W / 2) < 460) continue; const w = Math.sin(t * 3 + i) * 2; poly([[x, y], [x + 14, y], [x + 14 + w, y + 18], [x + w, y + 18]], C[i % 5]); } }
+    },
+  },
+  palace: {
+    base() {
+      g.fillStyle = lin(0, 0, 0, H, [[0, "#2a0a08"], [.5, "#5a1810"], [1, "#1a0604"]]); g.fillRect(0, 0, W, H);
+      // carved lattice panels
+      const side = Math.max(0, (W - 980) / 2); [[10, side - 20], [W - side + 10, side - 20]].forEach(([x, w]) => { if (w < 80) return;
+        for (let y = 60; y < H - 160; y += 230) { g.fillStyle = "#3a1206"; g.fillRect(x, y, w, 200); g.fillStyle = "#c08a2a"; g.fillRect(x + 8, y + 8, w - 16, 184);
+          g.save(); g.beginPath(); g.rect(x + 12, y + 12, w - 24, 176); g.clip(); g.fillStyle = "#2a0a04"; g.fillRect(x, y, w, 200);
+          g.strokeStyle = "#e8b04a"; g.lineWidth = 2.5; for (let i = -200; i < w + 200; i += 16) { g.beginPath(); g.moveTo(x + i, y); g.lineTo(x + i + 200, y + 200); g.moveTo(x + i + 200, y); g.lineTo(x + i, y + 200); g.stroke(); }
+          g.restore(); } });
+      // drapes
+      [[0, 1], [W, -1]].forEach(([x, s]) => { for (let k = 0; k < 4; k++) { g.fillStyle = k % 2 ? "#8a1010" : "#6a0a0a"; g.beginPath(); g.moveTo(x, 0); g.quadraticCurveTo(x + s * (40 + k * 18), H * .4, x + s * (10 + k * 10), H); g.lineTo(x, H); g.fill(); } });
+      rect(0, 0, W, 22, "#c08a2a"); for (let x = 0; x < W; x += 24) circ(x + 12, 11, 5, "#7a4b0a");
+      g.fillStyle = lin(0, H * .86, 0, H, [[0, "#3a1a0a"], [1, "#120604"]]); g.fillRect(0, H * .86, W, H * .14);
+      for (let x = 0; x < W; x += 60) { rect(x, H * .86, 30, H * .14, "rgba(255,220,150,.04)"); }
+    },
+    anim(t) {
+      const xs = W > 1100 ? [W * .04, W * .96] : [24, W - 24];
+      xs.forEach((x, i) => { const y = H * .52; rect(x - 4, y, 8, 50, "#3a1a0a"); rect(x - 10, y - 4, 20, 6, "#c08a2a"); flame(x, y - 4, 26, t, i); glow(x, y - 20, 240, "rgba(255,150,60,.5)", .6 + Math.sin(t * 8 + i) * .1); });
+      if (Math.random() < .2) P.push({ x: Math.random() * W, y: -10, a: 0, k: "gold" });
+    },
+  },
+  festival: {
+    base() {
+      g.fillStyle = lin(0, 0, 0, H, [[0, "#1e1b4b"], [.5, "#7c2d5a"], [1, "#f97316"]]); g.fillRect(0, 0, W, H);
+      seed = 9; for (let x = -40; x < W; x += 70 + rnd() * 50) { const h = 120 + rnd() * 140, w = 60 + rnd() * 40; rect(x, H - h, w, h, "#2a1030"); poly([[x - 10, H - h], [x + w / 2, H - h - 20], [x + w + 10, H - h]], "#1a0820"); if (rnd() < .6) rect(x + 14, H - h + 30, 10, 12, "#ffb45c"); }
+      rect(0, H * .9, W, H * .1, "#3a1a10");
+    },
+    anim(t) {
+      const C = ["#ef4444", "#facc15", "#22c55e", "#3b82f6", "#f8fafc", "#ec4899"];
+      for (let row = 0; row < 3; row++) { const y0 = 30 + row * 60; for (let i = 0; i < W / 26; i++) { const x = i * 26, y = y0 + Math.sin(i / (W / 26) * TAU * 2 + row) * 18; if (Math.abs(x - W / 2) < 400) continue; const w = Math.sin(t * 3 + i + row) * 2.5; poly([[x, y], [x + 18, y], [x + 9 + w, y + 22]], C[(i + row) % 6]); } }
+      for (let i = 0; i < W / 22; i++) { const x = i * 22 + 10, b = Math.abs(Math.sin(t * 3 + i * 1.7)) * 6, y = H - 10 - b; if (Math.abs(x - W / 2) < 470 && i % 3) continue;
+        ell(x, y - 30, 12, 26, i % 4 ? "#140814" : "#1e0f1e"); circ(x, y - 64, 9, "#140814"); if (i % 5 === 0) { rect(x - 9, y - 76, 18, 5, ["#dc2626", "#facc15", "#16a34a"][i % 3]); } if (i % 7 === 0) { line(x + 6, y - 50, x + 14, y - 90 - b * 2, "#140814", 4); } }
+      if (Math.random() < .6) P.push({ x: Math.random() * W, y: -10, a: 0, k: "petal", c: C[Math.floor(Math.random() * 6)] });
+    },
+  },
+  nighttree: {
+    base() {
+      g.fillStyle = lin(0, 0, 0, H, [[0, "#05031a"], [.6, "#1b1145"], [1, "#0a1a1a"]]); g.fillRect(0, 0, W, H);
+      seed = 3; for (let i = 0; i < 260; i++) circ(rnd() * W, rnd() * H * .7, rnd() * 1.3, `rgba(255,255,255,${.3 + rnd() * .6})`);
+      circ(W * .82, H * .16, 46, "#fdf6dc"); g.fillStyle = rad(W * .82, H * .16, 40, 260, [[0, "rgba(220,220,255,.25)"], [1, "rgba(0,0,0,0)"]]); g.fillRect(0, 0, W, H);
+      // giant framing roots & branches
+      g.fillStyle = "#0a0612";
+      [[0, 1], [W, -1]].forEach(([x, s]) => { g.beginPath(); g.moveTo(x, 0); g.bezierCurveTo(x + s * 220, H * .2, x + s * 80, H * .55, x + s * 200, H); g.lineTo(x, H); g.fill();
+        for (let k = 0; k < 6; k++) { g.beginPath(); g.moveTo(x + s * 60, H * (.1 + k * .14)); g.quadraticCurveTo(x + s * (180 + k * 30), H * (.05 + k * .15), x + s * (260 + k * 26), H * (.12 + k * .14)); g.lineWidth = 10 - k; g.strokeStyle = "#0a0612"; g.stroke(); } });
+      g.fillStyle = lin(0, H * .8, 0, H, [[0, "rgba(120,80,200,0)"], [1, "rgba(120,80,200,.25)"]]); g.fillRect(0, H * .8, W, H * .2);
+    },
+    anim(t) {
+      for (let i = 0; i < 40; i++) { const x = (i * 137.5 % 1) * W + ((i * 263) % W) + Math.sin(t * .4 + i) * 40, y = ((i * 89) % H) + Math.cos(t * .3 + i * 2) * 30, a = (Math.sin(t * 2 + i) + 1) / 2;
+        glow(x % W, y, 14, "rgba(190,255,150,.9)", a * .8); }
+      for (let i = 0; i < 6; i++) { const x = W * (.05 + (i % 3) * .05) + (i > 2 ? W * .8 : 0), y = H * (.3 + (i % 3) * .15); const sw = Math.sin(t + i) * 4; line(x, y - 30, x + sw, y, "#2a1a10", 1);
+        ell(x + sw, y + 10, 8, 12, i % 2 ? "#f97316" : "#a855f7"); glow(x + sw, y + 10, 50, i % 2 ? "rgba(255,150,60,.7)" : "rgba(180,110,255,.7)", .6 + Math.sin(t * 3 + i) * .2); }
+    },
+  },
+};
+const sc = S[scene] || S.monastery;
+
+function resize() { W = cv.width = innerWidth; H = cv.height = innerHeight; g.clearRect(0, 0, W, H); sc.base(); stat = g.getImageData(0, 0, W, H); }
+addEventListener("resize", resize); resize();
+const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+let last = 0;
+function loop(now) {
+  requestAnimationFrame(loop);
+  if (now - last < 33) return; const dt = Math.min(.1, (now - last) / 1000); last = now; T += dt;
+  g.putImageData(stat, 0, 0); sc.anim(T);
+  for (let i = P.length - 1; i >= 0; i--) { const p = P[i]; p.a += dt;
+    if (p.k === "smoke") { p.y -= 22 * dt; p.x += Math.sin(p.a * 1.5 + i) * 12 * dt; g.globalAlpha = .18 * (1 - p.a / 6); circ(p.x, p.y, 6 + p.a * 8, "#e7e0d8"); if (p.a > 6) P.splice(i, 1); }
+    else if (p.k === "steam") { p.y -= 40 * dt; p.x += Math.sin(p.a * 2 + i) * 14 * dt; g.globalAlpha = .2 * (1 - p.a / 4); circ(p.x, p.y, 8 + p.a * 10, "#fff"); if (p.a > 4) P.splice(i, 1); }
+    else if (p.k === "ember") { p.y -= 70 * dt; p.x += Math.sin(p.a * 4 + i) * 20 * dt; g.globalAlpha = 1 - p.a / 3; circ(p.x, p.y, 1.8, "#ffb347"); if (p.a > 3) P.splice(i, 1); }
+    else if (p.k === "gold") { p.y += 30 * dt; p.x += Math.sin(p.a * 2 + i) * 10 * dt; g.globalAlpha = .7 * (.5 + .5 * Math.sin(p.a * 8)); circ(p.x, p.y, 1.6, "#ffe59a"); if (p.y > H) P.splice(i, 1); }
+    else if (p.k === "petal") { p.y += 60 * dt; p.x += Math.sin(p.a * 2 + i) * 30 * dt; g.globalAlpha = 1; g.save(); g.translate(p.x, p.y); g.rotate(p.a * 3); ell(0, 0, 4, 2, p.c); g.restore(); if (p.y > H) P.splice(i, 1); }
+    g.globalAlpha = 1; }
+  if (P.length > 220) P.splice(0, P.length - 220);
+  // soft vignette that keeps the game in focus
+  g.fillStyle = rad(W / 2, H / 2, Math.min(W, H) * .35, Math.max(W, H) * .75, [[0, "rgba(0,0,0,0)"], [1, "rgba(0,0,0,.55)"]]); g.fillRect(0, 0, W, H);
+  if (still) return;
+}
+requestAnimationFrame(loop);
+
+// ----- ambient sound (starts after the first tap or key, can be muted) -----
+const KEY = "arcade-ambience-muted";
+let muted = localStorage.getItem(KEY) === "1", ac = null, master = null;
+const btn = document.createElement("button"); btn.id = "sound"; document.body.appendChild(btn);
+const label = () => btn.textContent = muted ? "♪ Ambience off" : "♪ Ambience on";
+label();
+btn.onclick = e => { e.stopPropagation(); muted = !muted; localStorage.setItem(KEY, muted ? "1" : "0"); label(); if (!muted) start(); if (master) master.gain.setTargetAtTime(muted ? 0 : .5, ac.currentTime, .3); btn.blur(); };
+function noise(sec = 2) { const b = ac.createBuffer(1, ac.sampleRate * sec, ac.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; const s = ac.createBufferSource(); s.buffer = b; s.loop = true; return s; }
+function osc(f, type, v, dest) { const o = ac.createOscillator(), gn = ac.createGain(); o.type = type; o.frequency.value = f; gn.gain.value = v; o.connect(gn).connect(dest || master); o.start(); return o; }
+function ping(fs, decay, v) { const t0 = ac.currentTime; fs.forEach((f, i) => { const o = ac.createOscillator(), gn = ac.createGain(); o.frequency.value = f; gn.gain.setValueAtTime(0, t0); gn.gain.linearRampToValueAtTime(v / (i + 1), t0 + .02); gn.gain.exponentialRampToValueAtTime(.0001, t0 + decay); o.connect(gn).connect(master); o.start(t0); o.stop(t0 + decay); }); }
+function filtered(type, f, q, v) { const n = noise(), fl = ac.createBiquadFilter(), gn = ac.createGain(); fl.type = type; fl.frequency.value = f; fl.Q.value = q; gn.gain.value = v; n.connect(fl).connect(gn).connect(master); n.start(); return { fl, gn }; }
+function drum(f, v) { const t0 = ac.currentTime, o = ac.createOscillator(), gn = ac.createGain(); o.frequency.setValueAtTime(f, t0); o.frequency.exponentialRampToValueAtTime(f * .5, t0 + .2); gn.gain.setValueAtTime(v, t0); gn.gain.exponentialRampToValueAtTime(.0001, t0 + .35); o.connect(gn).connect(master); o.start(t0); o.stop(t0 + .4); }
+const SOUND = {
+  monastery() { osc(110, "sine", .05); osc(110.6, "sine", .04); osc(165, "sine", .02); setInterval(() => ping([392, 392 * 2.7, 392 * 5.1], 7, .05), 9000); ping([392, 392 * 2.7], 7, .05); },
+  kitchen() { filtered("lowpass", 500, 1, .05); setInterval(() => { if (Math.random() < .6) { const { gn } = filtered("highpass", 3000, 1, .0); gn.gain.setValueAtTime(.08, ac.currentTime); gn.gain.exponentialRampToValueAtTime(.0001, ac.currentTime + .05); } }, 180); },
+  rooftops() { const { fl } = filtered("bandpass", 400, .7, .12); setInterval(() => fl.frequency.setTargetAtTime(250 + Math.random() * 600, ac.currentTime, 1.5), 2000); },
+  belltower() { filtered("bandpass", 300, .6, .05); const ring = () => ping([98, 98 * 2.76, 98 * 5.4, 98 * 8.9], 6, .08); ring(); setInterval(ring, 7000); },
+  palace() { osc(73.4, "sine", .04); osc(110, "triangle", .012); let k = 0; setInterval(() => { drum(k % 4 === 0 ? 90 : 140, k % 4 === 0 ? .18 : .06); k++; }, 600); },
+  festival() { filtered("bandpass", 800, .5, .06); let k = 0; setInterval(() => { const pat = [1, 0, 1, 1, 0, 1, 0, 1]; if (pat[k % 8]) drum(k % 8 === 0 ? 100 : 170, .14); k++; }, 220); },
+  nighttree() { osc(130.8, "sine", .025); osc(196, "sine", .015); setInterval(() => { for (let i = 0; i < 3; i++) setTimeout(() => ping([4200 + Math.random() * 300], .05, .012), i * 60); }, 900); },
+};
+function start() { if (ac || muted) return; try { ac = new AudioContext(); master = ac.createGain(); master.gain.value = 0; master.connect(ac.destination); master.gain.setTargetAtTime(.5, ac.currentTime, 1.5); (SOUND[scene] || SOUND.monastery)(); } catch (e) {} }
+const first = () => { start(); removeEventListener("pointerdown", first); removeEventListener("keydown", first); };
+addEventListener("pointerdown", first); addEventListener("keydown", first);
+} catch (e) { console.warn("ambience off:", e); } })();

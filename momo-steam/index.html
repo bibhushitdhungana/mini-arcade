@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Momo Steam · Mini Arcade</title>
+<link rel="stylesheet" href="../arcade.css">
+</head>
+<body data-scene="kitchen">
+<main class="game">
+  <a class="back" href="../?from=momo-steam">← Back to the town square</a>
+  <h1>Momo Steam</h1>
+  <p class="sub">Maya Didi's smoky kitchen, dinner rush</p>
+  <div class="hud"><div><span>Score</span><b id="score">0</b></div><div><span>Served</span><b id="served">0</b></div><div><span>Best</span><b id="best">0</b></div></div>
+  <div class="frame"><canvas id="c" width="880" height="560"></canvas></div>
+  <p class="hint">Press 1 to 4 (or tap a stove) to put momos on. Press again to serve when the steam turns golden. Too early is raw, too late is burnt. Watch for flare-ups: a blue flame cooks twice as fast. The king's cook only accepts perfect momos.</p>
+</main>
+<script src="../ambience.js"></script>
+<script>
+(() => {
+const cv = document.getElementById("c"), g = cv.getContext("2d"), W = 880, H = 560, TAU = Math.PI * 2, SERIF = "Cinzel, Georgia, serif";
+const DPR = Math.min(2, devicePixelRatio || 1); cv.width = W * DPR; cv.height = H * DPR; g.scale(DPR, DPR);
+const $ = id => document.getElementById(id), BEST = "arcade-best-momo-steam"; $("best").textContent = localStorage.getItem(BEST) || 0;
+const circ = (x, y, r, c) => { g.beginPath(); g.arc(x, y, Math.max(0, r), 0, TAU); g.fillStyle = c; g.fill(); };
+const ell = (x, y, rx, ry, c) => { g.beginPath(); g.ellipse(x, y, Math.abs(rx), Math.abs(ry), 0, 0, TAU); g.fillStyle = c; g.fill(); };
+const rect = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+const lin = (x1, y1, x2, y2, s) => { const r = g.createLinearGradient(x1, y1, x2, y2); s.forEach(([o, c]) => r.addColorStop(o, c)); return r; };
+const PERF = [.78, .95], BURN = 1.1;
+const SX = [130, 330, 530, 730], SY = 420, SEATS = [150, 330, 510, 690];
+let state = "ready", score = 0, served = 0, hearts = 3, streak = 0, T = 0, spawnT = 2, rush = 0, stoves, cust, flying, parts, pops;
+function reset() { stoves = SX.map(() => ({ p: -1, heat: 1, flare: 0, raw: 0 })); cust = SEATS.map(() => null); flying = []; parts = []; pops = []; score = 0; served = 0; hearts = 3; streak = 0; rush = 0; spawnT = 1.5; hud(); }
+function hud() { $("score").textContent = score; $("served").textContent = served; }
+let ac; const au = () => { if (!ac) try { ac = new AudioContext(); } catch (e) {} };
+function tone(f, d, type = "sine", v = .06) { if (!ac) return; const t0 = ac.currentTime, o = ac.createOscillator(), gn = ac.createGain(); o.type = type; o.frequency.value = f; gn.gain.setValueAtTime(v, t0); gn.gain.exponentialRampToValueAtTime(.0001, t0 + d); o.connect(gn).connect(ac.destination); o.start(t0); o.stop(t0 + d); }
+const SKIN = ["#e2b089", "#c99668", "#d9a374", "#b9835a"], CLOTH = ["#1d4ed8", "#15803d", "#7c2d12", "#6d28d9", "#0f766e", "#b45309"];
+function spawn() {
+  const free = cust.map((c, i) => c ? -1 : i).filter(i => i >= 0); if (!free.length) return;
+  const i = free[Math.floor(Math.random() * free.length)], r = Math.random();
+  const type = rush > 40 && r < .15 ? "vip" : r < .35 ? "hurry" : "regular";
+  const pat = type === "hurry" ? 13 : type === "vip" ? 20 : 22 - Math.min(6, rush / 15);
+  cust[i] = { type, pat, max: pat, skin: SKIN[Math.floor(Math.random() * 4)], cloth: CLOTH[Math.floor(Math.random() * 6)], hat: Math.random() < .6, in: 0, mood: 0 };
+}
+function press(i) {
+  au(); if (state !== "play") { if (state !== "play") start(); return; }
+  const s = stoves[i];
+  if (s.p < 0) { s.p = 0; tone(220, .15, "triangle", .05); return; }
+  const waiting = cust.map((c, k) => c && !c.leaving && !c.fed ? k : -1).filter(k => k >= 0);
+  if (!waiting.length) { pops.push({ x: SX[i], y: SY - 120, t: 1.2, s: "No one is waiting", c: "#fde68a" }); return; }
+  const k = waiting.sort((a, b) => cust[a].pat - cust[b].pat)[0], c = cust[k];
+  const p = s.p; s.p = -1;
+  let grade = p < PERF[0] ? "raw" : p <= PERF[1] ? "perfect" : p <= BURN ? "good" : "burnt";
+  if (c.type === "vip" && grade === "good") grade = "rejected";
+  flying.push({ x: SX[i], y: SY - 60, tx: SEATS[k], ty: 196, t: 0, grade, k });
+}
+function deliver(f) {
+  const c = cust[f.k]; if (!c) return;
+  const ok = f.grade === "perfect" || f.grade === "good";
+  if (ok) { streak = f.grade === "perfect" ? streak + 1 : 0; const mult = (1 + Math.min(8, streak) * .25) * (c.type === "hurry" ? 2 : c.type === "vip" ? 3 : 1);
+    const pts = Math.round((f.grade === "perfect" ? 100 : 50) * mult); score += pts; served++; rush++; c.fed = 1; c.mood = 1;
+    pops.push({ x: f.tx, y: 120, t: 1.4, s: (f.grade === "perfect" ? "PERFECT! +" : "+") + pts, c: f.grade === "perfect" ? "#fde047" : "#fff" });
+    tone(f.grade === "perfect" ? 880 : 660, .25); if (f.grade === "perfect") setTimeout(() => tone(1175, .3), 90); }
+  else { streak = 0; hearts--; c.leaving = 1; c.mood = -1; pops.push({ x: f.tx, y: 120, t: 1.4, s: { raw: "RAW!", burnt: "BURNT!", rejected: "NOT PERFECT!" }[f.grade], c: "#f87171" }); tone(110, .4, "sawtooth", .05); }
+  hud(); if (hearts <= 0) over();
+}
+function start() { reset(); state = "play"; }
+function over() { state = "over"; const b = +localStorage.getItem(BEST) || 0; if (score > b) { localStorage.setItem(BEST, score); $("best").textContent = score; } }
+function update(dt) {
+  T += dt;
+  for (let i = parts.length - 1; i >= 0; i--) { const p = parts[i]; p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt; if (p.t > p.life) parts.splice(i, 1); }
+  pops.forEach(p => { p.t -= dt; p.y -= 20 * dt; }); pops = pops.filter(p => p.t > 0);
+  stoves.forEach((s, i) => {
+    s.heat += ((s.flare > 0 ? 2.2 : 1 + Math.sin(T * .7 + i * 2) * .25) - s.heat) * Math.min(1, dt * 3);
+    if (s.flare > 0) s.flare -= dt; else if (state === "play" && s.p >= 0 && Math.random() < dt * .045 * (1 + rush / 40)) s.flare = 2.2;
+    if (s.p >= 0 && Math.random() < dt * (6 + s.p * 10)) parts.push({ x: SX[i] + (Math.random() - .5) * 50, y: SY - 108, vx: (Math.random() - .5) * 10, vy: -30 - Math.random() * 30, t: 0, life: 1.6, k: s.p > BURN ? "smoke" : s.p >= PERF[0] ? "gold" : "steam" });
+    if (state !== "play" || s.p < 0) return;
+    const before = s.p; s.p += dt * s.heat / 6;
+    if (before < PERF[0] && s.p >= PERF[0]) tone(1320, .12, "sine", .03);
+    if (s.p > 1.5) { s.p = -1; hearts--; streak = 0; pops.push({ x: SX[i], y: SY - 140, t: 1.5, s: "Pot burnt!", c: "#f87171" }); tone(90, .5, "sawtooth", .05); hud(); if (hearts <= 0) over(); }
+  });
+  flying.forEach(f => { f.t += dt * 2.2; if (f.t >= 1 && !f.done) { f.done = 1; deliver(f); } }); flying = flying.filter(f => f.t < 1);
+  cust.forEach((c, i) => { if (!c) return; c.in = Math.min(1, c.in + dt * 2);
+    if (c.fed || c.leaving) { c.out = (c.out || 0) + dt; if (c.out > 1.2) cust[i] = null; return; }
+    if (state === "play") { c.pat -= dt; if (c.pat <= 0) { c.leaving = 1; c.mood = -1; hearts--; streak = 0; pops.push({ x: SEATS[i], y: 120, t: 1.4, s: "Too slow!", c: "#f87171" }); tone(120, .4, "triangle", .06); hud(); if (hearts <= 0) over(); } } });
+  if (state === "play") { spawnT -= dt; if (spawnT <= 0) { spawn(); spawnT = Math.max(2.2, 6 - rush * .09) * (.7 + Math.random() * .6); } }
+}
+function momo(x, y, s, cook) {
+  const c = cook > BURN ? "#4a3a2a" : cook >= PERF[0] ? "#fbe7c0" : "#f3efe6";
+  g.beginPath(); g.moveTo(x - 9 * s, y + 4 * s); g.quadraticCurveTo(x - 10 * s, y - 6 * s, x, y - 9 * s); g.quadraticCurveTo(x + 10 * s, y - 6 * s, x + 9 * s, y + 4 * s); g.closePath(); g.fillStyle = c; g.fill();
+  g.strokeStyle = "rgba(120,90,50,.45)"; g.lineWidth = 1; for (let k = -2; k <= 2; k++) { g.beginPath(); g.moveTo(x + k * 2 * s, y - 8 * s); g.lineTo(x + k * 3.6 * s, y + 2 * s); g.stroke(); }
+}
+function person(x, y, c) {
+  const k = c.in, out = c.out || 0, yy = y + (1 - k) * 40 + out * 40;
+  g.globalAlpha = Math.max(0, Math.min(1, k * 1.5) - out); const bob = Math.sin(T * 2 + x) * 1.5, sh = c.mood < 0 ? Math.sin(T * 30) * 2 : 0;
+  g.beginPath(); g.moveTo(x - 36, yy + 40); g.quadraticCurveTo(x - 34, yy - 6, x, yy - 10); g.quadraticCurveTo(x + 34, yy - 6, x + 36, yy + 40); g.fillStyle = c.cloth; g.fill();
+  circ(x + sh, yy - 32 + bob, 22, c.skin);
+  if (c.hat) { g.beginPath(); g.moveTo(x - 18 + sh, yy - 44 + bob); g.lineTo(x - 14 + sh, yy - 64 + bob); g.lineTo(x + 16 + sh, yy - 60 + bob); g.lineTo(x + 18 + sh, yy - 44 + bob); g.closePath(); g.fillStyle = c.type === "vip" ? "#e8b04a" : "#7c2d12"; g.fill(); if (c.type !== "vip") { for (let i = 0; i < 4; i++) rect(x - 12 + i * 7 + sh, yy - 58 + bob, 3, 10, ["#dc2626", "#16a34a", "#1d4ed8", "#facc15"][i]); } }
+  else { g.beginPath(); g.arc(x + sh, yy - 36 + bob, 22, Math.PI * 1.05, Math.PI * 1.95); g.lineWidth = 8; g.strokeStyle = "#111"; g.stroke(); }
+  const ey = yy - 34 + bob; if (c.mood > 0) { g.strokeStyle = "#111"; g.lineWidth = 2; [-8, 8].forEach(d => { g.beginPath(); g.arc(x + d, ey + 2, 3, Math.PI * 1.1, Math.PI * 1.9); g.stroke(); }); g.beginPath(); g.arc(x, ey + 8, 7, .2, Math.PI - .2); g.stroke(); }
+  else { circ(x - 8 + sh, ey, 2.4, "#111"); circ(x + 8 + sh, ey, 2.4, "#111"); g.strokeStyle = "#111"; g.lineWidth = 2; g.beginPath(); if (c.mood < 0 || c.pat / c.max < .3) g.arc(x + sh, ey + 16, 6, Math.PI * 1.15, Math.PI * 1.85); else { g.moveTo(x - 5, ey + 11); g.lineTo(x + 5, ey + 11); } g.stroke(); }
+  if (c.type === "vip") { g.fillStyle = "#fde047"; g.font = `700 10px ${SERIF}`; g.textAlign = "center"; g.fillText("KING'S COOK", x, yy - 72); }
+  if (c.type === "hurry") { g.fillStyle = "#93c5fd"; g.font = `700 10px ${SERIF}`; g.textAlign = "center"; g.fillText("IN A HURRY", x, yy - 72 + (c.hat ? 0 : 6)); }
+  // order bubble with patience ring
+  if (!c.fed && !c.leaving) { const bx = x + 40, by = yy - 58, f = Math.max(0, c.pat / c.max);
+    circ(bx, by, 20, "#fffbeb"); g.beginPath(); g.arc(bx, by, 23, -Math.PI / 2, -Math.PI / 2 + TAU * f); g.strokeStyle = f > .5 ? "#22c55e" : f > .25 ? "#f59e0b" : "#ef4444"; g.lineWidth = 4; g.stroke();
+    momo(bx - 6, by + 4, .8, .8); momo(bx + 6, by + 4, .8, .8); momo(bx, by - 4, .8, .8); }
+  g.globalAlpha = 1;
+}
+function draw() {
+  // back wall and counter window
+  g.fillStyle = lin(0, 0, 0, H, [[0, "#6b3a1c"], [.4, "#8a4f28"], [1, "#3a1a0a"]]); g.fillRect(0, 0, W, H);
+  g.fillStyle = lin(0, 0, 0, 230, [[0, "#2a1408"], [1, "#4a2412"]]); g.fillRect(30, 20, W - 60, 210);
+  for (let x = 40; x < W - 40; x += 120) rect(x, 20, 6, 210, "#3a1a0a");
+  // hanging lanterns in the dining room
+  for (let k = 0; k < 4; k++) { const x = 120 + k * 220; rect(x, 20, 1, 24, "#000"); ell(x, 52, 10, 13, "#f97316"); const gr = g.createRadialGradient(x, 52, 2, x, 52, 90); gr.addColorStop(0, "rgba(255,170,80,.35)"); gr.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = gr; g.fillRect(x - 90, 0, 180, 150); }
+  cust.forEach((c, i) => c && person(SEATS[i], 150, c));
+  // counter top
+  g.fillStyle = lin(0, 196, 0, 236, [[0, "#b07a3a"], [1, "#6b3a14"]]); g.fillRect(0, 196, W, 40); rect(0, 196, W, 4, "#d9a65a"); rect(0, 236, W, 6, "rgba(0,0,0,.4)");
+  // brick back of the kitchen
+  for (let y = 250; y < H; y += 18) for (let x = (y / 18 % 2) * 20 - 20; x < W; x += 40) { rect(x + 1, y + 1, 38, 16, `rgb(${120 + ((x * y) % 20)},${56 + ((x + y) % 10)},${32})`); }
+  g.fillStyle = "rgba(0,0,0,.35)"; g.fillRect(0, 250, W, H - 250);
+  // stoves
+  stoves.forEach((s, i) => {
+    const x = SX[i];
+    g.fillStyle = lin(x - 80, 0, x + 80, 0, [[0, "#5a3020"], [.5, "#8a5038"], [1, "#4a2418"]]); g.beginPath(); g.moveTo(x - 80, H); g.lineTo(x - 70, SY + 20); g.lineTo(x + 70, SY + 20); g.lineTo(x + 80, H); g.fill();
+    ell(x, SY + 20, 70, 14, "#3a1a10");
+    g.beginPath(); g.ellipse(x, SY + 60, 34, 26, 0, Math.PI, TAU); g.fillStyle = "#120604"; g.fill();
+    // flame
+    const big = s.heat, blue = s.flare > 0; for (let k = 0; k < 7; k++) { const fx = x - 24 + k * 8, fh = (16 + Math.sin(T * 14 + k * 2 + i) * 5) * big;
+      g.beginPath(); g.moveTo(fx - 5, SY + 58); g.quadraticCurveTo(fx, SY + 58 - fh * 1.4, fx + 5, SY + 58); g.fillStyle = blue ? "#60a5fa" : "#ff7a1a"; g.fill();
+      g.beginPath(); g.moveTo(fx - 2.5, SY + 58); g.quadraticCurveTo(fx, SY + 58 - fh * .8, fx + 2.5, SY + 58); g.fillStyle = blue ? "#e0f2fe" : "#ffe08a"; g.fill(); }
+    const gr = g.createRadialGradient(x, SY + 40, 4, x, SY + 40, 120); gr.addColorStop(0, blue ? "rgba(96,165,250,.35)" : "rgba(255,140,40,.28)"); gr.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = gr; g.fillRect(x - 120, SY - 80, 240, 240);
+    // steamer pot (three tiers and a domed lid)
+    const potC = lin(x - 50, 0, x + 50, 0, [[0, "#6b7280"], [.35, "#e5e7eb"], [.55, "#f8fafc"], [1, "#4b5563"]]);
+    for (let k = 0; k < 3; k++) { g.fillStyle = potC; g.fillRect(x - 48, SY - 22 - k * 30, 96, 28); rect(x - 50, SY - 24 - k * 30, 100, 4, "#9ca3af"); }
+    g.beginPath(); g.ellipse(x, SY - 106, 48, 26, 0, Math.PI, TAU); g.fillStyle = potC; g.fill(); circ(x, SY - 132, 6, "#374151");
+    if (s.p >= 0) { // glimpse of momos through the top tier
+      g.save(); g.beginPath(); g.rect(x - 40, SY - 84, 80, 18); g.clip(); for (let k = 0; k < 5; k++) momo(x - 32 + k * 16, SY - 68, 1, s.p); g.restore();
+      // cooking gauge
+      const gx = x - 50, gy = SY + 96, gw = 100; rect(gx, gy, gw, 10, "rgba(0,0,0,.6)");
+      rect(gx + gw * PERF[0] / 1.5, gy, gw * (PERF[1] - PERF[0]) / 1.5, 10, "#eab308"); rect(gx + gw * PERF[1] / 1.5, gy, gw * (BURN - PERF[1]) / 1.5, 10, "#65a30d"); rect(gx + gw * BURN / 1.5, gy, gw * (1.5 - BURN) / 1.5, 10, "#7f1d1d");
+      rect(gx + gw * Math.min(1.5, s.p) / 1.5 - 1.5, gy - 4, 3, 18, "#fff");
+      if (s.p >= PERF[0] && s.p <= PERF[1]) { g.fillStyle = "#fde047"; g.font = `700 13px ${SERIF}`; g.textAlign = "center"; g.fillText("SERVE!", x, SY - 146 - Math.abs(Math.sin(T * 8)) * 4); }
+    } else { g.fillStyle = "#e7d3b0"; g.font = `700 12px ${SERIF}`; g.textAlign = "center"; g.fillText("EMPTY", x, SY + 106); }
+    if (blue) { g.fillStyle = "#93c5fd"; g.font = `700 12px ${SERIF}`; g.textAlign = "center"; g.fillText("FLARE-UP!", x, SY + 134); }
+    g.fillStyle = "#2a1206"; circ(x + 58, SY + 46, 13, "#2a1206"); g.fillStyle = "#fde68a"; g.font = `700 14px ${SERIF}`; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(i + 1, x + 58, SY + 47); g.textBaseline = "alphabetic";
+  });
+  parts.forEach(p => { const a = 1 - p.t / p.life; g.globalAlpha = a * (p.k === "smoke" ? .55 : .35); circ(p.x, p.y, 6 + p.t * 12, p.k === "smoke" ? "#3f3f46" : p.k === "gold" ? "#fde68a" : "#fff"); }); g.globalAlpha = 1;
+  flying.forEach(f => { const t = f.t, x = f.x + (f.tx - f.x) * t, y = f.y + (f.ty - f.y) * t - Math.sin(t * Math.PI) * 120; ell(x, y + 6, 22, 6, "#cbd5e1"); for (let k = 0; k < 3; k++) momo(x - 10 + k * 10, y, .9, f.grade === "burnt" ? 1.3 : f.grade === "raw" ? .2 : .85); });
+  pops.forEach(p => { g.globalAlpha = Math.min(1, p.t * 2); g.fillStyle = p.c; g.font = `900 20px ${SERIF}`; g.textAlign = "center"; g.strokeStyle = "rgba(0,0,0,.7)"; g.lineWidth = 4; g.strokeText(p.s, p.x, p.y); g.fillText(p.s, p.x, p.y); g.globalAlpha = 1; });
+  // hearts and streak
+  for (let k = 0; k < 3; k++) { g.globalAlpha = k < hearts ? 1 : .2; momo(W - 90 + k * 26, 268, 1.2, .85); } g.globalAlpha = 1;
+  if (streak > 1) { g.fillStyle = "#fde047"; g.font = `700 14px ${SERIF}`; g.textAlign = "left"; g.fillText(`PERFECT STREAK ×${streak}`, 20, 272); }
+  if (state !== "play") {
+    g.fillStyle = "rgba(15,6,4,.75)"; g.fillRect(0, 0, W, H); g.textAlign = "center";
+    g.fillStyle = "#f3c969"; g.font = `900 44px ${SERIF}`; g.fillText(state === "ready" ? "MOMO STEAM" : "KITCHEN CLOSED", W / 2, 200);
+    g.fillStyle = "#f5deb3"; g.font = `500 20px Georgia, serif`;
+    if (state === "ready") { g.fillText("Steam the momos and serve them when the steam turns golden.", W / 2, 250); g.fillText("Raw, burnt or too slow costs you one of three momos.", W / 2, 280); }
+    else g.fillText(`Score ${score}  ·  Plates served ${served}`, W / 2, 252);
+    g.fillStyle = "#fff"; g.font = `700 16px ${SERIF}`; g.fillText("PRESS SPACE OR TAP TO " + (state === "ready" ? "OPEN THE KITCHEN" : "COOK AGAIN"), W / 2, 340);
+  }
+}
+let last = performance.now();
+function frame(now) { const dt = Math.max(0, Math.min(.05, (now - last) / 1000)); last = now; update(dt); draw(); requestAnimationFrame(frame); }
+reset(); requestAnimationFrame(frame);
+addEventListener("keydown", e => { if (e.key === " ") e.preventDefault(); au(); if (state !== "play") { if (e.key === " " || e.key === "Enter") start(); return; } if ("1234".includes(e.key)) press(+e.key - 1); });
+cv.addEventListener("pointerdown", e => { au(); const r = cv.getBoundingClientRect(), x = (e.clientX - r.left) * W / r.width, y = (e.clientY - r.top) * H / r.height; if (state !== "play") return start(); if (y > 240) { const i = SX.findIndex(sx => Math.abs(x - sx) < 95); if (i >= 0) press(i); } });
+})();
+</script>
+</body>
+</html>

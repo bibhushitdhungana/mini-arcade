@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bell Guardian · Mini Arcade</title>
+<link rel="stylesheet" href="../arcade.css">
+</head>
+<body data-scene="belltower">
+<main class="game">
+  <a class="back" href="../?from=bell-guardian">← Back to the town square</a>
+  <h1>Bell Guardian</h1>
+  <p class="sub">Baje Hari's bell pavilion, as the spirits come out at dusk</p>
+  <div class="hud"><div><span>Score</span><b id="score">0</b></div><div><span>Night</span><b id="night">1</b></div><div><span>Best</span><b id="best">0</b></div></div>
+  <div class="frame"><canvas id="c" width="880" height="560"></canvas></div>
+  <p class="hint">Press Space (or tap) to pull the rope. Pull while the bell swings through the middle, inside the golden zone, to make it swing higher. Every time it reaches the top of a swing it rings, and the sound wave banishes spirits. Bigger swings reach further and beat tougher spirits, but swing too hard and the bell cracks.</p>
+</main>
+<script src="../ambience.js"></script>
+<script>
+(() => {
+const cv = document.getElementById("c"), g = cv.getContext("2d"), W = 880, H = 560, TAU = Math.PI * 2, SERIF = "Cinzel, Georgia, serif";
+const DPR = Math.min(2, devicePixelRatio || 1); cv.width = W * DPR; cv.height = H * DPR; g.scale(DPR, DPR);
+const $ = id => document.getElementById(id), BEST = "arcade-best-bell-guardian"; $("best").textContent = localStorage.getItem(BEST) || 0;
+const circ = (x, y, r, c) => { g.beginPath(); g.arc(x, y, Math.max(0, r), 0, TAU); g.fillStyle = c; g.fill(); };
+const ell = (x, y, rx, ry, c) => { g.beginPath(); g.ellipse(x, y, Math.abs(rx), Math.abs(ry), 0, 0, TAU); g.fillStyle = c; g.fill(); };
+const rect = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+const poly = (p, c) => { g.beginPath(); p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fillStyle = c; g.fill(); };
+const lin = (x1, y1, x2, y2, s) => { const r = g.createLinearGradient(x1, y1, x2, y2); s.forEach(([o, c]) => r.addColorStop(o, c)); return r; };
+const glow = (x, y, r, c, a = 1) => { g.save(); g.globalCompositeOperation = "lighter"; g.globalAlpha = Math.max(0, a); const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, c); gr.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); g.restore(); };
+const PIV = [440, 70], LEN = 120, SHRINE = [440, 486], ZONE = .38, CRACK = 1.05;
+const TYPES = { wisp: { armor: .18, sp: 46, pts: 10, c: "#bae6fd", r: 12 }, mask: { armor: .45, sp: 34, pts: 25, c: "#f87171", r: 16 }, shade: { armor: .75, sp: 24, pts: 50, c: "#a78bfa", r: 22 } };
+const bg = document.createElement("canvas"); bg.width = W * DPR; bg.height = H * DPR;
+(() => { const x = bg.getContext("2d"); x.scale(DPR, DPR); let gr = x.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, "#0b0820"); gr.addColorStop(.5, "#2a1640"); gr.addColorStop(1, "#4a2a2a"); x.fillStyle = gr; x.fillRect(0, 0, W, H);
+  let s = 5; const r = () => (s = (s * 9301 + 49297) % 233280) / 233280; for (let i = 0; i < 150; i++) { x.fillStyle = `rgba(255,255,255,${r() * .8})`; x.fillRect(r() * W, r() * 300, 1.4, 1.4); }
+  x.fillStyle = "#fdf6dc"; x.beginPath(); x.arc(760, 80, 30, 0, TAU); x.fill();
+  [[90, 1], [790, 1]].forEach(([cx]) => { x.fillStyle = "#1a0d1e"; x.fillRect(cx - 70, 300, 140, 120); for (let k = 0; k < 3; k++) { x.beginPath(); x.moveTo(cx - 100 + k * 22, 300 - k * 50); x.lineTo(cx, 250 - k * 50); x.lineTo(cx + 100 - k * 22, 300 - k * 50); x.fill(); } x.fillStyle = "#c08a2a"; x.fillRect(cx - 2, 120, 4, 30); x.fillStyle = "#ffb45c"; x.fillRect(cx - 10, 360, 20, 26); });
+  gr = x.createLinearGradient(0, 400, 0, H); gr.addColorStop(0, "#5a4a42"); gr.addColorStop(1, "#2a201c"); x.fillStyle = gr; x.fillRect(0, 400, W, H - 400);
+  x.strokeStyle = "rgba(0,0,0,.25)"; for (let i = -10; i <= 10; i++) { x.beginPath(); x.moveTo(440 + i * 30, 400); x.lineTo(440 + i * 120, H); x.stroke(); } for (let y = 410; y < H; y += (y - 380) * .25) { x.beginPath(); x.moveTo(0, y); x.lineTo(W, y); x.stroke(); }
+})();
+let state = "ready", score = 0, night = 1, lamps = 3, cracks = 0, th = 0, om = 0, A = 0, T = 0, spawnT = 1, spirits = [], waves = [], pops = [], cool = 0, shake = 0, pullFx = 0, lastSign = 0, killed = 0, quota = 12, pullMsg = "";
+function reset() { score = 0; night = 1; lamps = 3; cracks = 0; th = .25; om = 0; spirits = []; waves = []; pops = []; killed = 0; quota = 12; hud(); }
+function hud() { $("score").textContent = score; $("night").textContent = night; }
+let ac; const au = () => { if (!ac) try { ac = new AudioContext(); } catch (e) {} };
+function ring(p) { if (!ac) return; const t0 = ac.currentTime; [1, 2.76, 5.4, 8.9].forEach((m, i) => { const o = ac.createOscillator(), gn = ac.createGain(); o.frequency.value = 110 * m; gn.gain.setValueAtTime(.12 * p / (i + 1), t0); gn.gain.exponentialRampToValueAtTime(.0001, t0 + 3 - i * .5); o.connect(gn).connect(ac.destination); o.start(t0); o.stop(t0 + 3); }); }
+function tone(f, d, type = "sine", v = .05) { if (!ac) return; const t0 = ac.currentTime, o = ac.createOscillator(), gn = ac.createGain(); o.type = type; o.frequency.value = f; gn.gain.setValueAtTime(v, t0); gn.gain.exponentialRampToValueAtTime(.0001, t0 + d); o.connect(gn).connect(ac.destination); o.start(t0); o.stop(t0 + d); }
+function pull() {
+  au(); if (state !== "play") return start(); if (cool > 0) return; cool = .28; pullFx = 1;
+  const amp = Math.max(.12, A), dir = Math.sign(om) || 1;
+  if (Math.abs(th) < ZONE * Math.max(amp, .35)) { om += dir * .62; pullMsg = "GOOD PULL"; tone(330, .08, "triangle", .04); }
+  else { om -= dir * .35; pullMsg = "OFF THE BEAT"; tone(120, .1, "triangle", .05); }
+}
+function spawn() {
+  const r = Math.random(), ty = night > 2 && r < .18 + night * .02 ? "shade" : r < .45 + night * .03 ? "mask" : "wisp", T0 = TYPES[ty];
+  const side = Math.random() < .5 ? -1 : 1, x = 440 + side * (460 + Math.random() * 20), y = 120 + Math.random() * 320;
+  spirits.push({ ty, x, y, armor: T0.armor, sp: T0.sp * (1 + night * .06), p: Math.random() * TAU, hit: new Set(), fade: 0 });
+}
+function update(dt) {
+  T += dt; cool -= dt; pullFx = Math.max(0, pullFx - dt * 3); shake = Math.max(0, shake - dt * 2);
+  pops.forEach(p => { p.t -= dt; p.y -= 26 * dt; }); pops = pops.filter(p => p.t > 0);
+  // pendulum
+  om += (-6.2 * Math.sin(th) - .22 * om) * dt; th += om * dt;
+  A = Math.max(Math.abs(th), A * Math.pow(.985, dt * 60)); if (Math.sign(om) !== lastSign) { const amp = Math.abs(th);
+    if (state === "play" && amp > .14) { const P = Math.min(1.15, amp / .9); waves.push({ r: 30, P, max: 140 + 560 * P }); ring(P); A = amp;
+      if (amp > CRACK) { cracks++; shake = 1; pops.push({ x: 440, y: 260, t: 1.6, s: cracks >= 3 ? "THE BELL SHATTERS" : "CRACK! SWUNG TOO HARD", c: "#f87171" }); tone(70, .6, "sawtooth", .08); om *= .55; if (cracks >= 3) over(); } }
+    lastSign = Math.sign(om); }
+  waves.forEach(w => { w.r += 430 * dt; }); waves = waves.filter(w => w.r < w.max);
+  if (state !== "play") return;
+  spawnT -= dt; if (spawnT < 0) { spawn(); spawnT = Math.max(.6, 2.6 - night * .25) * (.6 + Math.random() * .8); }
+  const bx = PIV[0] + Math.sin(th) * LEN, by = PIV[1] + Math.cos(th) * LEN * .9;
+  for (let i = spirits.length - 1; i >= 0; i--) { const s = spirits[i];
+    if (s.fade) { s.fade += dt; s.y -= 40 * dt; if (s.fade > .8) spirits.splice(i, 1); continue; }
+    const dx = SHRINE[0] - s.x, dy = SHRINE[1] - s.y, d = Math.hypot(dx, dy); s.p += dt * 3;
+    s.x += (dx / d * s.sp + Math.cos(s.p) * 20) * dt; s.y += (dy / d * s.sp + Math.sin(s.p * 1.3) * 16) * dt;
+    waves.forEach((w, wi) => { const dd = Math.hypot(s.x - bx, s.y - by); if (!s.hit.has(w) && Math.abs(dd - w.r) < 22) { s.hit.add(w); const str = w.P * (1 - dd / w.max) + .12;
+      if (str >= s.armor) { s.fade = .01; killed++; const pts = TYPES[s.ty].pts * night; score += pts; pops.push({ x: s.x, y: s.y, t: 1, s: "+" + pts, c: TYPES[s.ty].c }); hud(); tone(880 + Math.random() * 300, .15, "sine", .03); }
+      else { s.x -= dx / d * 40; s.y -= dy / d * 40; } } });
+    if (d < 36) { spirits.splice(i, 1); lamps--; shake = .6; pops.push({ x: SHRINE[0], y: SHRINE[1] - 60, t: 1.4, s: "A LAMP GOES OUT", c: "#f87171" }); tone(100, .5, "triangle", .08); if (lamps <= 0) return over(); }
+  }
+  if (killed >= quota) { night++; killed = 0; quota = 12 + night * 4; lamps = Math.min(3, lamps + 1); pops.push({ x: 440, y: 250, t: 2, s: "NIGHT " + night + " · A LAMP IS RELIT", c: "#fde68a" }); hud(); }
+}
+function over() { state = "over"; const b = +localStorage.getItem(BEST) || 0; if (score > b) { localStorage.setItem(BEST, score); $("best").textContent = score; } }
+function start() { reset(); state = "play"; }
+function spirit(s) {
+  const t = TYPES[s.ty], a = s.fade ? 1 - s.fade / .8 : 1; g.globalAlpha = a; glow(s.x, s.y, t.r * 3, t.c.replace(")", ",.6)").replace("#", "#"), .6);
+  if (s.ty === "wisp") { g.beginPath(); g.moveTo(s.x - 9, s.y + 6); g.quadraticCurveTo(s.x, s.y - 26 - Math.sin(T * 8 + s.p) * 4, s.x + 9, s.y + 6); g.quadraticCurveTo(s.x, s.y + 14, s.x - 9, s.y + 6); g.fillStyle = "#e0f2fe"; g.fill(); circ(s.x - 3, s.y, 1.6, "#0c4a6e"); circ(s.x + 3, s.y, 1.6, "#0c4a6e"); }
+  else if (s.ty === "mask") { ell(s.x, s.y, 15, 18, "#b91c1c"); ell(s.x - 6, s.y - 4, 4, 3, "#fde047"); ell(s.x + 6, s.y - 4, 4, 3, "#fde047"); circ(s.x - 6, s.y - 4, 1.5, "#111"); circ(s.x + 6, s.y - 4, 1.5, "#111"); rect(s.x - 7, s.y + 6, 14, 4, "#fff"); poly([[s.x - 12, s.y - 14], [s.x - 8, s.y - 26], [s.x - 4, s.y - 15]], "#fde047"); poly([[s.x + 12, s.y - 14], [s.x + 8, s.y - 26], [s.x + 4, s.y - 15]], "#fde047");
+    for (let k = 0; k < 4; k++) ell(s.x - 9 + k * 6, s.y + 20 + Math.sin(T * 6 + k) * 3, 2.5, 6, "rgba(185,28,28,.6)"); }
+  else { g.beginPath(); g.moveTo(s.x - 22, s.y + 20); for (let k = 0; k <= 8; k++) g.lineTo(s.x - 22 + k * 5.5, s.y + 20 + (k % 2 ? 8 : 0) + Math.sin(T * 5 + k) * 3); g.quadraticCurveTo(s.x + 24, s.y - 34, s.x, s.y - 30); g.quadraticCurveTo(s.x - 24, s.y - 34, s.x - 22, s.y + 20); g.fillStyle = "#2e1065"; g.fill(); circ(s.x - 7, s.y - 10, 3, "#c4b5fd"); circ(s.x + 7, s.y - 10, 3, "#c4b5fd"); }
+  g.globalAlpha = 1;
+}
+function draw() {
+  g.save(); if (shake) g.translate((Math.random() - .5) * 10 * shake, (Math.random() - .5) * 10 * shake);
+  g.drawImage(bg, 0, 0, W, H);
+  // shrine with three lamps
+  const [sx, sy] = SHRINE; rect(sx - 60, sy - 6, 120, 30, "#6d655e"); rect(sx - 60, sy - 6, 120, 4, "#a39a90");
+  rect(sx - 30, sy - 60, 60, 54, "#7a1d14"); poly([[sx - 46, sy - 60], [sx, sy - 92], [sx + 46, sy - 60]], "#2a1209"); rect(sx - 2, sy - 104, 4, 14, "#e8b04a"); rect(sx - 10, sy - 46, 20, 40, "#2a1006");
+  for (let k = 0; k < 3; k++) { const lx = sx - 40 + k * 40, ly = sy + 6; poly([[lx - 8, ly], [lx + 8, ly], [lx + 5, ly + 8], [lx - 5, ly + 8]], "#d4a23a");
+    if (k < lamps) { const f = Math.sin(T * 12 + k) * 2; poly([[lx - 4, ly], [lx + 4, ly], [lx + f, ly - 14]], "#ff9a2a"); poly([[lx - 2, ly], [lx + 2, ly], [lx + f * .5, ly - 8]], "#ffe59a"); glow(lx, ly - 6, 60, "rgba(255,170,70,.8)", .6); } }
+  // waves
+  const bx = PIV[0] + Math.sin(th) * LEN, by = PIV[1] + Math.cos(th) * LEN * .9;
+  waves.forEach(w => { const a = 1 - w.r / w.max; g.strokeStyle = `rgba(255,214,120,${a * .85})`; g.lineWidth = 2 + w.P * 6 * a; g.beginPath(); g.arc(bx, by, w.r, 0, TAU); g.stroke(); g.strokeStyle = `rgba(255,255,255,${a * .3})`; g.lineWidth = 1; g.beginPath(); g.arc(bx, by, w.r - 8, 0, TAU); g.stroke(); });
+  spirits.forEach(spirit);
+  // pavilion
+  [-1, 1].forEach(s => { const x = 440 + s * 150; g.fillStyle = lin(x - 10, 0, x + 10, 0, [[0, "#5a3a1a"], [.5, "#8a5a2a"], [1, "#3a200a"]]); g.fillRect(x - 10, 40, 20, 380); rect(x - 16, 410, 32, 14, "#57534e"); });
+  rect(270, 40, 340, 18, "#5a2410"); rect(270, 56, 340, 4, "#e8b04a");
+  g.beginPath(); g.moveTo(240, 46); g.quadraticCurveTo(260, 40, 300, 38); g.lineTo(580, 38); g.quadraticCurveTo(620, 40, 640, 46); g.lineTo(560, -10); g.lineTo(320, -10); g.closePath(); g.fillStyle = "#2a1209"; g.fill(); g.strokeStyle = "#e8b04a"; g.lineWidth = 2; g.stroke();
+  for (let x = 300; x <= 580; x += 20) { g.strokeStyle = "#8a6a2a"; g.lineWidth = 1; g.beginPath(); g.moveTo(x, 38); g.lineTo(x, 46); g.stroke(); circ(x, 48, 2.5, "#e8b04a"); }
+  // bell
+  g.save(); g.translate(...PIV); g.rotate(-th);
+  rect(-4, 0, 8, 20, "#3f3f46");
+  g.beginPath(); g.moveTo(-26, 22); g.bezierCurveTo(-30, 50, -38, 90, -54, 118); g.lineTo(54, 118); g.bezierCurveTo(38, 90, 30, 50, 26, 22); g.closePath();
+  g.fillStyle = lin(-54, 0, 54, 0, [[0, "#5a3a0c"], [.25, "#c99634"], [.45, "#fbe3a0"], [.7, "#a87224"], [1, "#3e2608"]]); g.fill();
+  ell(0, 22, 26, 7, "#7a4b12"); rect(-56, 114, 112, 8, "#5a3a0c");
+  g.strokeStyle = "rgba(60,30,0,.5)"; g.lineWidth = 2; g.beginPath(); g.moveTo(-36, 80); g.lineTo(36, 80); g.moveTo(-31, 60); g.lineTo(31, 60); g.stroke();
+  for (let k = -3; k <= 3; k++) circ(k * 9, 70, 2.2, "#ffe7a3");
+  // clapper rope
+  g.strokeStyle = "#a16207"; g.lineWidth = 3; g.beginPath(); g.moveTo(0, 122); g.quadraticCurveTo(10 * Math.sin(T * 2), 170, 0 + om * 6, 210 + pullFx * 18); g.stroke(); ell(om * 6, 214 + pullFx * 18, 6, 10, "#dc2626");
+  g.restore();
+  glow(bx, by, 90, "rgba(255,200,100,.5)", Math.min(1, A) * .5);
+  // swing meter
+  const mx = 440, my = 528, mw = 300;
+  rect(mx - mw / 2, my - 7, mw, 14, "rgba(0,0,0,.55)");
+  const zw = mw / 2 * ZONE; g.fillStyle = "rgba(234,179,8,.6)"; g.fillRect(mx - zw, my - 7, zw * 2, 14);
+  const pos = Math.max(-1, Math.min(1, th / Math.max(.35, A))); rect(mx + pos * mw / 2 - 2, my - 12, 4, 24, "#fff");
+  g.fillStyle = "#e7d3b0"; g.font = `700 11px ${SERIF}`; g.textAlign = "center"; g.fillText("PULL WHEN THE MARKER IS IN THE GOLD", mx, my - 16);
+  if (pullFx > 0) { g.globalAlpha = pullFx; g.fillStyle = pullMsg === "GOOD PULL" ? "#fde047" : "#fca5a5"; g.font = `900 16px ${SERIF}`; g.fillText(pullMsg, mx, my - 34); g.globalAlpha = 1; }
+  // power gauge
+  const gx = 830, gy = 120, gh = 300; rect(gx - 10, gy, 20, gh, "rgba(0,0,0,.55)");
+  const zoneY = v => gy + gh - Math.min(1.3, v) / 1.3 * gh;
+  rect(gx - 10, zoneY(CRACK + .25), 20, zoneY(CRACK) - zoneY(CRACK + .25), "rgba(239,68,68,.6)"); rect(gx - 10, zoneY(CRACK), 20, zoneY(.6) - zoneY(CRACK), "rgba(234,179,8,.55)");
+  rect(gx - 14, zoneY(A) - 2, 28, 4, "#fff"); g.fillStyle = "#e7d3b0"; g.font = `700 11px ${SERIF}`; g.fillText("SWING", gx, gy - 10); g.fillText("CRACK", gx, gy + 14);
+  // cracks
+  g.textAlign = "left"; g.fillStyle = "#e7d3b0"; g.fillText("BELL", 24, 34); for (let k = 0; k < 3; k++) { g.strokeStyle = k < cracks ? "#ef4444" : "rgba(255,255,255,.25)"; g.lineWidth = 2; g.beginPath(); g.moveTo(70 + k * 18, 22); g.lineTo(76 + k * 18, 30); g.lineTo(72 + k * 18, 36); g.lineTo(78 + k * 18, 42); g.stroke(); }
+  g.fillText(`SPIRITS ${killed} / ${quota}`, 24, 60);
+  pops.forEach(p => { g.globalAlpha = Math.min(1, p.t * 2); g.font = `900 18px ${SERIF}`; g.textAlign = "center"; g.strokeStyle = "rgba(0,0,0,.6)"; g.lineWidth = 4; g.strokeText(p.s, p.x, p.y); g.fillStyle = p.c; g.fillText(p.s, p.x, p.y); g.globalAlpha = 1; });
+  g.restore();
+  if (state !== "play") {
+    g.fillStyle = "rgba(8,4,16,.7)"; g.fillRect(0, 0, W, H); g.textAlign = "center";
+    g.fillStyle = "#fde68a"; g.font = `900 46px ${SERIF}`; g.fillText(state === "ready" ? "BELL GUARDIAN" : "DARKNESS FALLS", W / 2, 200);
+    g.fillStyle = "#f5deb3"; g.font = `500 20px Georgia, serif`;
+    if (state === "ready") { g.fillText("Pull in rhythm to swing the great bell higher.", W / 2, 250); g.fillText("Each ring sends out a wave that banishes spirits.", W / 2, 280); }
+    else g.fillText(`Score ${score}  ·  Survived to night ${night}`, W / 2, 252);
+    g.fillStyle = "#fff"; g.font = `700 16px ${SERIF}`; g.fillText("PRESS SPACE OR TAP TO " + (state === "ready" ? "BEGIN THE VIGIL" : "TRY AGAIN"), W / 2, 340);
+  }
+}
+let last = performance.now();
+function frame(now) { const dt = Math.max(0, Math.min(.05, (now - last) / 1000)); last = now; update(dt); draw(); requestAnimationFrame(frame); }
+reset(); requestAnimationFrame(frame);
+addEventListener("keydown", e => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); if (!e.repeat) pull(); } });
+cv.addEventListener("pointerdown", pull);
+})();
+</script>
+</body>
+</html>

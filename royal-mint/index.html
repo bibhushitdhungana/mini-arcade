@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Royal Mint · Mini Arcade</title>
+<link rel="stylesheet" href="../arcade.css">
+</head>
+<body data-scene="palace">
+<main class="game">
+  <a class="back" href="../?from=royal-mint">← Back to the town square</a>
+  <h1>Royal Mint</h1>
+  <p class="sub">Behind the golden gate, where the king's silver is struck</p>
+  <div class="hud"><div><span>Score</span><b id="score">0</b></div><div><span>Coins</span><b id="coins">0</b></div><div><span>Best</span><b id="best">0</b></div></div>
+  <div class="frame"><canvas id="c" width="880" height="560"></canvas></div>
+  <p class="hint">Press Space (or tap) to drop the die. Hit each silver or gold blank dead centre for the most points. Copper fakes slip in too, so let them pass. Strike a fake and the king loses faith in you. Three strikes and you're out.</p>
+</main>
+<script src="../ambience.js"></script>
+<script>
+(() => {
+const cv = document.getElementById("c"), g = cv.getContext("2d"), W = 880, H = 560, TAU = Math.PI * 2, SERIF = "Cinzel, Georgia, serif";
+const DPR = Math.min(2, devicePixelRatio || 1); cv.width = W * DPR; cv.height = H * DPR; g.scale(DPR, DPR);
+const $ = id => document.getElementById(id), BEST = "arcade-best-royal-mint"; $("best").textContent = localStorage.getItem(BEST) || 0;
+const circ = (x, y, r, c) => { g.beginPath(); g.arc(x, y, Math.max(0, r), 0, TAU); g.fillStyle = c; g.fill(); };
+const ell = (x, y, rx, ry, c) => { g.beginPath(); g.ellipse(x, y, Math.abs(rx), Math.abs(ry), 0, 0, TAU); g.fillStyle = c; g.fill(); };
+const rect = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+const lin = (x1, y1, x2, y2, s) => { const r = g.createLinearGradient(x1, y1, x2, y2); s.forEach(([o, c]) => r.addColorStop(o, c)); return r; };
+const DIE = 470, BELT = 392, R = 30;
+const bg = document.createElement("canvas"); bg.width = W * DPR; bg.height = H * DPR;
+(() => { const x = bg.getContext("2d"); x.scale(DPR, DPR); let gr = x.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, "#3a0e08"); gr.addColorStop(1, "#1a0604"); x.fillStyle = gr; x.fillRect(0, 0, W, H);
+  // lattice windows with moonlight
+  [[40, 40], [700, 40]].forEach(([wx, wy]) => { x.fillStyle = "#2a0a04"; x.fillRect(wx, wy, 140, 170); x.fillStyle = "#c08a2a"; x.fillRect(wx + 6, wy + 6, 128, 158); x.fillStyle = "#1a2a4a"; x.fillRect(wx + 12, wy + 12, 116, 146);
+    x.save(); x.beginPath(); x.rect(wx + 12, wy + 12, 116, 146); x.clip(); x.strokeStyle = "#c08a2a"; x.lineWidth = 3; for (let i = -150; i < 150; i += 16) { x.beginPath(); x.moveTo(wx + i, wy); x.lineTo(wx + i + 170, wy + 170); x.moveTo(wx + i + 170, wy); x.lineTo(wx + i, wy + 170); x.stroke(); } x.restore(); });
+  // carved frieze
+  x.fillStyle = "#c08a2a"; x.fillRect(0, 0, W, 14); for (let i = 0; i < W; i += 28) { x.fillStyle = "#7a4b0a"; x.beginPath(); x.arc(i + 14, 7, 5, 0, TAU); x.fill(); }
+  // stone floor
+  gr = x.createLinearGradient(0, 430, 0, H); gr.addColorStop(0, "#4a3020"); gr.addColorStop(1, "#1e120a"); x.fillStyle = gr; x.fillRect(0, 430, W, H - 430);
+  // treasury chest at left
+  x.fillStyle = "#5a2c0e"; x.fillRect(20, 400, 120, 90); x.fillStyle = "#c08a2a"; x.fillRect(20, 400, 120, 8); x.fillRect(20, 440, 120, 6); x.fillRect(74, 420, 12, 18);
+  x.fillStyle = "#3a1a06"; x.beginPath(); x.ellipse(80, 400, 60, 12, 0, 0, TAU); x.fill();
+})();
+let state = "ready", score = 0, coins = 0, favor = 3, combo = 0, T = 0, speed = 150, spawnD = 0, blanks = [], hammer = 0, hamState = 0, cool = 0, sparks = [], pops = [], shake = 0, pile = 0, bhim = 0;
+function reset() { score = 0; coins = 0; favor = 3; combo = 0; speed = 150; blanks = []; sparks = []; pops = []; pile = 0; spawnD = 0; hud(); }
+function hud() { $("score").textContent = score; $("coins").textContent = coins; }
+let ac; const au = () => { if (!ac) try { ac = new AudioContext(); } catch (e) {} };
+function clang(v = 1) { if (!ac) return; const t0 = ac.currentTime; [523, 1390, 2600].forEach((f, i) => { const o = ac.createOscillator(), gn = ac.createGain(); o.type = i ? "sine" : "triangle"; o.frequency.value = f * (.97 + Math.random() * .06); gn.gain.setValueAtTime(.08 * v / (i + 1), t0); gn.gain.exponentialRampToValueAtTime(.0001, t0 + .5 - i * .1); o.connect(gn).connect(ac.destination); o.start(t0); o.stop(t0 + .5); }); }
+function thud() { if (!ac) return; const t0 = ac.currentTime, o = ac.createOscillator(), gn = ac.createGain(); o.frequency.setValueAtTime(140, t0); o.frequency.exponentialRampToValueAtTime(50, t0 + .2); gn.gain.setValueAtTime(.18, t0); gn.gain.exponentialRampToValueAtTime(.0001, t0 + .25); o.connect(gn).connect(ac.destination); o.start(t0); o.stop(t0 + .3); }
+function tone(f, d, type = "sine", v = .05) { if (!ac) return; const t0 = ac.currentTime, o = ac.createOscillator(), gn = ac.createGain(); o.type = type; o.frequency.value = f; gn.gain.setValueAtTime(v, t0); gn.gain.exponentialRampToValueAtTime(.0001, t0 + d); o.connect(gn).connect(ac.destination); o.start(t0); o.stop(t0 + d); }
+function spawn() {
+  const r = Math.random(), lvl = Math.min(1, coins / 80);
+  const kind = r < .14 ? "gold" : r < .14 + .2 + lvl * .12 ? "fake" : "silver";
+  blanks.push({ x: W + R, kind, struck: 0, q: "", fakeLook: kind === "fake" ? (Math.random() < lvl * .7 ? "subtle" : "copper") : "", spin: 0, y: BELT });
+  spawnD = (R * 2.4 + Math.random() * 150 * (1.2 - lvl * .5));
+}
+function strike() { au(); if (state !== "play") return start(); if (cool > 0) return; hamState = 1; hammer = 0; cool = .32; }
+function impact() {
+  thud(); shake = .5;
+  let best = null, bd = 1e9; blanks.forEach(b => { if (b.struck) return; const d = Math.abs(b.x - DIE); if (d < bd) { bd = d; best = b; } });
+  if (!best || bd > R + 6) { combo = 0; pops.push({ x: DIE, y: 300, t: .8, s: "MISSED", c: "#fca5a5" }); return; }
+  best.struck = 1;
+  for (let k = 0; k < 18; k++) sparks.push({ x: best.x, y: BELT - 6, vx: (Math.random() - .5) * 360, vy: -Math.random() * 260, t: .5 });
+  if (best.kind === "fake") { favor--; combo = 0; bhim = 1.5; best.q = "fake"; pops.push({ x: DIE, y: 290, t: 1.4, s: "A FAKE! THE KING IS DISPLEASED", c: "#f87171" }); tone(110, .5, "sawtooth", .07); if (favor <= 0) over(); return; }
+  const q = bd < 7 ? "perfect" : bd < 17 ? "good" : "off"; best.q = q;
+  combo = q === "off" ? 0 : combo + 1; coins++;
+  const pts = Math.round({ perfect: 30, good: 15, off: 5 }[q] * (best.kind === "gold" ? 3 : 1) * (1 + Math.min(20, combo) * .1));
+  score += pts; clang(q === "perfect" ? 1.2 : .8); hud();
+  pops.push({ x: DIE, y: 290, t: 1, s: { perfect: "PERFECT", good: "GOOD", off: "OFF CENTRE" }[q] + "  +" + pts, c: q === "perfect" ? "#fde047" : q === "good" ? "#fff" : "#fdba74" });
+  speed = Math.min(420, speed + 2.2);
+}
+function over() { state = "over"; const b = +localStorage.getItem(BEST) || 0; if (score > b) { localStorage.setItem(BEST, score); $("best").textContent = score; } }
+function start() { reset(); state = "play"; }
+function update(dt) {
+  T += dt; cool -= dt; shake = Math.max(0, shake - dt * 3); bhim = Math.max(0, bhim - dt);
+  sparks.forEach(s => { s.t -= dt; s.x += s.vx * dt; s.y += s.vy * dt; s.vy += 700 * dt; }); sparks = sparks.filter(s => s.t > 0);
+  pops.forEach(p => { p.t -= dt; p.y -= 30 * dt; }); pops = pops.filter(p => p.t > 0);
+  if (hamState === 1) { hammer += dt / .07; if (hammer >= 1) { hammer = 1; hamState = 2; if (state === "play") impact(); } }
+  else if (hamState === 2) { hammer -= dt / .2; if (hammer <= 0) { hammer = 0; hamState = 0; } }
+  if (state !== "play") return;
+  spawnD -= speed * dt; if (spawnD <= 0) spawn();
+  for (let i = blanks.length - 1; i >= 0; i--) { const b = blanks[i]; b.x -= speed * dt;
+    if (!b.struck && b.kind !== "fake" && b.x < DIE - R - 10 && !b.passed) { b.passed = 1; if (combo > 2) pops.push({ x: DIE - 80, y: 330, t: .9, s: "COMBO LOST", c: "#fca5a5" }); combo = 0; }
+    if (b.x < 120) { if (b.struck && b.kind !== "fake") { b.drop = (b.drop || 0) + dt; b.y += 400 * b.drop * dt * 3; if (b.drop > .35) { pile = Math.min(40, pile + 1); blanks.splice(i, 1); tone(1600 + Math.random() * 400, .06, "sine", .02); } }
+      else if (b.x < -R) blanks.splice(i, 1); } }
+}
+function coin(b) {
+  const x = b.x, y = b.y, k = b.kind, sub = b.fakeLook === "subtle";
+  const base = k === "gold" ? ["#8a5a12", "#f6d061", "#fff2b0"] : k === "fake" ? (sub ? ["#5b5f66", "#a8adb5", "#d0d3d8"] : ["#6b2f12", "#c06a35", "#f2a46c"]) : ["#6b7280", "#d1d5db", "#ffffff"];
+  ell(x, y + 6, R, R * .32, "rgba(0,0,0,.45)");
+  ell(x, y + 3, R, R * .36, base[0]);
+  g.beginPath(); g.ellipse(x, y, R, R * .36, 0, 0, TAU); g.fillStyle = lin(x - R, y, x + R, y, [[0, base[1]], [.45, base[2]], [1, base[1]]]); g.fill();
+  if (k === "fake" && sub) { for (let i = 0; i < 4; i++) ell(x - 12 + i * 8, y - 2 + (i % 2) * 4, 2.5, 1.2, "rgba(60,70,40,.7)"); g.strokeStyle = "rgba(30,30,30,.7)"; g.lineWidth = 1.2; g.beginPath(); g.moveTo(x + R * .6, y - 6); g.lineTo(x + R * .3, y); g.lineTo(x + R * .5, y + 6); g.stroke(); }
+  if (b.struck && b.q !== "fake") { // royal seal: square in a circle with a sun
+    g.strokeStyle = k === "gold" ? "#7a4b0a" : "#4b5563"; g.lineWidth = 1.4; g.beginPath(); g.ellipse(x, y, R * .78, R * .28, 0, 0, TAU); g.stroke();
+    g.beginPath(); g.moveTo(x, y - R * .26); g.lineTo(x + R * .5, y); g.lineTo(x, y + R * .26); g.lineTo(x - R * .5, y); g.closePath(); g.stroke(); ell(x, y, 4, 1.6, g.strokeStyle);
+    if (b.q === "off") { g.strokeStyle = "rgba(0,0,0,.35)"; g.beginPath(); g.ellipse(x + 8, y, R * .7, R * .25, 0, 0, TAU); g.stroke(); } }
+  if (b.struck && b.q === "fake") { g.strokeStyle = "#7f1d1d"; g.lineWidth = 3; g.beginPath(); g.moveTo(x - 14, y - 5); g.lineTo(x + 14, y + 5); g.moveTo(x + 14, y - 5); g.lineTo(x - 14, y + 5); g.stroke(); }
+  if (k === "gold" && !b.struck && Math.sin(T * 8 + x) > .7) circ(x - 8, y - 4, 2, "#fff");
+}
+function draw() {
+  g.save(); if (shake) g.translate(0, Math.sin(T * 80) * 4 * shake);
+  g.drawImage(bg, 0, 0, W, H);
+  // coin pile in the chest
+  for (let i = 0; i < pile; i++) { const px = 40 + (i * 37) % 80, py = 396 - Math.floor(i / 8) * 5; ell(px, py, 12, 4, i % 5 === 0 ? "#f6d061" : "#d1d5db"); }
+  // belt with rollers
+  g.fillStyle = lin(0, BELT + 10, 0, BELT + 40, [[0, "#4a2a12"], [1, "#2a1206"]]); g.fillRect(100, BELT + 10, W - 100, 30);
+  rect(100, BELT + 6, W - 100, 8, "#6b4a2a"); const off = (T * speed) % 30; for (let x = W - off; x > 100; x -= 30) rect(x, BELT + 6, 3, 8, "#3a2010");
+  for (let x = 130; x < W; x += 80) { circ(x, BELT + 40, 9, "#3a2a1a"); circ(x, BELT + 40, 3, "#c08a2a"); }
+  // target mark under the die
+  g.strokeStyle = "rgba(255,215,120,.5)"; g.setLineDash([4, 4]); g.lineWidth = 1.5; g.beginPath(); g.moveTo(DIE, BELT - 20); g.lineTo(DIE, BELT + 16); g.stroke(); g.setLineDash([]);
+  g.beginPath(); g.ellipse(DIE, BELT, R + 2, R * .36 + 1, 0, 0, TAU); g.strokeStyle = "rgba(255,215,120,.35)"; g.stroke();
+  blanks.forEach(coin);
+  // the press: frame, screw and die
+  [-1, 1].forEach(s => { g.fillStyle = lin(DIE + s * 70 - 10, 0, DIE + s * 70 + 10, 0, [[0, "#3a2010"], [.5, "#6b4a2a"], [1, "#2a1206"]]); g.fillRect(DIE + s * 70 - 10, 60, 20, BELT - 50); });
+  rect(DIE - 96, 50, 192, 28, "#5a3418"); rect(DIE - 96, 50, 192, 4, "#c08a2a"); for (let k = 0; k < 7; k++) circ(DIE - 84 + k * 28, 64, 4, "#e8b04a");
+  const dy = 110 + hammer * (BELT - 60 - 110);
+  for (let y = 78; y < dy; y += 10) rect(DIE - 8, y, 16, 8, y % 20 ? "#9ca3af" : "#6b7280");
+  g.fillStyle = lin(DIE - 40, 0, DIE + 40, 0, [[0, "#3f3f46"], [.4, "#a1a1aa"], [1, "#27272a"]]); g.fillRect(DIE - 40, dy, 80, 40);
+  rect(DIE - 46, dy - 6, 92, 10, "#c08a2a"); g.fillStyle = lin(DIE - 30, 0, DIE + 30, 0, [[0, "#52525b"], [.5, "#d4d4d8"], [1, "#3f3f46"]]); g.fillRect(DIE - 30, dy + 40, 60, 12);
+  // Guard Bhim watching
+  const gx = 790, gy = 296; g.fillStyle = "#14532d"; g.beginPath(); g.moveTo(gx - 24, gy + 60); g.lineTo(gx - 16, gy); g.lineTo(gx + 16, gy); g.lineTo(gx + 24, gy + 60); g.fill(); g.fillStyle = "#e8b04a"; g.fillRect(gx - 16, gy + 12, 32, 4);
+  circ(gx, gy - 12, 15, "#d9a374"); ell(gx, gy - 24, 17, 9, "#f5f0e1"); circ(gx, gy - 30, 3, "#e8b04a");
+  const angry = bhim > 0; circ(gx - 5, gy - 13, 1.8, "#111"); circ(gx + 5, gy - 13, 1.8, "#111"); g.strokeStyle = "#111"; g.lineWidth = 2; g.beginPath(); if (angry) { g.moveTo(gx - 9, gy - 20); g.lineTo(gx - 2, gy - 17); g.moveTo(gx + 9, gy - 20); g.lineTo(gx + 2, gy - 17); } g.moveTo(gx - 8, gy - 4); g.quadraticCurveTo(gx, gy - 7, gx + 8, gy - 4); g.stroke();
+  g.strokeStyle = "#7a5230"; g.lineWidth = 3; g.beginPath(); g.moveTo(gx + 26, gy + 60); g.lineTo(gx + 26, gy - 70); g.stroke(); g.fillStyle = "#cbd5e1"; g.beginPath(); g.moveTo(gx + 26, gy - 86); g.lineTo(gx + 32, gy - 70); g.lineTo(gx + 20, gy - 70); g.fill();
+  if (angry) { g.fillStyle = "#fef2f2"; g.font = `700 13px ${SERIF}`; g.textAlign = "center"; g.fillText("HEY! THAT WAS COPPER!", gx - 10, gy - 100); }
+  sparks.forEach(s => circ(s.x, s.y, 2, "#ffe7a3"));
+  // favour & combo
+  g.fillStyle = "#f3c969"; g.font = `700 12px ${SERIF}`; g.textAlign = "left"; g.fillText("ROYAL FAVOUR", 230, 40);
+  for (let k = 0; k < 3; k++) { const x = 350 + k * 26; g.globalAlpha = k < favor ? 1 : .2; g.beginPath(); for (let p = 0; p < 10; p++) { const a = p / 10 * TAU - Math.PI / 2, rr = p % 2 ? 5 : 11; g.lineTo(x + Math.cos(a) * rr, 36 + Math.sin(a) * rr); } g.fillStyle = "#fde047"; g.fill(); } g.globalAlpha = 1;
+  if (combo > 1) { g.fillStyle = "#fde047"; g.font = `900 22px ${SERIF}`; g.textAlign = "center"; g.fillText(`COMBO ×${combo}`, DIE, 470); }
+  g.fillStyle = "#e7d3b0"; g.font = `600 12px ${SERIF}`; g.textAlign = "center"; g.fillText("SILVER   ·   GOLD ×3   ·   COPPER = FAKE, LET IT PASS", W / 2, 540);
+  pops.forEach(p => { g.globalAlpha = Math.min(1, p.t * 2); g.font = `900 20px ${SERIF}`; g.textAlign = "center"; g.strokeStyle = "rgba(0,0,0,.6)"; g.lineWidth = 4; g.strokeText(p.s, p.x, p.y); g.fillStyle = p.c; g.fillText(p.s, p.x, p.y); g.globalAlpha = 1; });
+  g.restore();
+  if (state !== "play") {
+    g.fillStyle = "rgba(20,4,2,.72)"; g.fillRect(0, 0, W, H); g.textAlign = "center";
+    g.fillStyle = "#f3c969"; g.font = `900 46px ${SERIF}`; g.fillText(state === "ready" ? "ROYAL MINT" : "DISMISSED FROM THE MINT", W / 2, 200);
+    g.fillStyle = "#f5deb3"; g.font = `500 20px Georgia, serif`;
+    if (state === "ready") { g.fillText("Stamp the silver and gold blanks as they pass under the die.", W / 2, 250); g.fillText("Let the copper fakes go by. The belt keeps speeding up.", W / 2, 280); }
+    else g.fillText(`Score ${score}  ·  Coins minted ${coins}`, W / 2, 252);
+    g.fillStyle = "#fff"; g.font = `700 16px ${SERIF}`; g.fillText("PRESS SPACE OR TAP TO " + (state === "ready" ? "START THE PRESS" : "TRY AGAIN"), W / 2, 340);
+  }
+}
+let last = performance.now();
+function frame(now) { const dt = Math.max(0, Math.min(.05, (now - last) / 1000)); last = now; update(dt); draw(); requestAnimationFrame(frame); }
+reset(); requestAnimationFrame(frame);
+addEventListener("keydown", e => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); if (!e.repeat) strike(); } });
+cv.addEventListener("pointerdown", strike);
+})();
+</script>
+</body>
+</html>
