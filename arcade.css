@@ -1,0 +1,48 @@
+/* Shared arcade look: neon, pixel font, CRT scanlines. Each game still runs if this file fails to load. */
+@import url("https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap");
+* { box-sizing: border-box; margin: 0; }
+:root { --neon: #ffd23f; --pink: #ff2e88; --cyan: #22e4ff; --px: "Press Start 2P", monospace; }
+body {
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #05010f; color: #f2f2f2;
+  min-height: 100vh; padding: 16px; overflow-x: hidden;
+  background-image:
+    radial-gradient(ellipse at 50% -20%, rgba(124,58,237,.55) 0%, transparent 60%),
+    linear-gradient(transparent 60%, rgba(255,46,136,.12)),
+    repeating-linear-gradient(90deg, rgba(34,228,255,.06) 0 1px, transparent 1px 60px),
+    repeating-linear-gradient(0deg, rgba(34,228,255,.06) 0 1px, transparent 1px 60px);
+}
+/* CRT scanlines + vignette over everything */
+body::after {
+  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 99;
+  background: repeating-linear-gradient(0deg, rgba(0,0,0,.18) 0 1px, transparent 1px 3px),
+              radial-gradient(ellipse at center, transparent 60%, rgba(0,0,0,.55));
+  animation: flicker 6s infinite;
+}
+@keyframes flicker { 0%, 97%, 100% { opacity: 1; } 98% { opacity: .85; } }
+a { color: var(--neon); }
+.back { font-family: var(--px); font-size: .6rem; color: var(--cyan); text-decoration: none; text-shadow: 0 0 8px var(--cyan); }
+.back:hover { color: #fff; }
+.game { max-width: 720px; margin: 14px auto; display: flex; flex-direction: column; gap: 12px; align-items: center; }
+.game h1 {
+  font-family: var(--px); font-size: clamp(1.1rem, 4vw, 1.7rem); letter-spacing: .08em; text-transform: uppercase; color: var(--neon);
+  text-shadow: 0 0 6px var(--neon), 0 0 22px rgba(255,210,63,.7), 3px 3px 0 var(--pink); text-align: center;
+}
+.hud { display: flex; gap: 22px; font-family: var(--px); font-size: .7rem; flex-wrap: wrap; justify-content: center; }
+.hud div { background: rgba(0,0,0,.45); border: 2px solid #3b2a7a; padding: 8px 12px; border-radius: 4px; box-shadow: 0 0 12px rgba(124,58,237,.4) inset; }
+.hud span { color: var(--cyan); margin-right: 6px; }
+.hud b { color: #fff; text-shadow: 0 0 6px #fff; }
+canvas {
+  display: block; max-width: 100%; height: auto; border-radius: 6px; background: #000; touch-action: none;
+  border: 3px solid #2a1a5e; box-shadow: 0 0 0 3px #000, 0 0 30px rgba(34,228,255,.35), 0 0 80px rgba(255,46,136,.25);
+}
+.hint { color: #9a9fb8; font-size: .85rem; text-align: center; max-width: 560px; line-height: 1.5; }
+button {
+  font-family: var(--px); font-size: .62rem; background: #120a2e; color: #fff; border: 2px solid #3b2a7a; border-radius: 4px;
+  padding: 11px 14px; cursor: pointer; text-transform: uppercase; box-shadow: 0 4px 0 #000;
+}
+button:hover { border-color: var(--cyan); box-shadow: 0 4px 0 #000, 0 0 14px rgba(34,228,255,.6); }
+button:active { transform: translateY(3px); box-shadow: 0 1px 0 #000; }
+button.primary { background: var(--neon); color: #111; border-color: #fff3; }
+.pad { display: grid; grid-template-columns: repeat(3, 64px); gap: 6px; justify-content: center; }
+.pad button { height: 54px; font-size: 1rem; }
+@media (hover: hover) and (pointer: fine) { .touch-only { display: none !important; } }

@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pool · Mini Arcade</title>
+  <link rel="stylesheet" href="../arcade.css">
+  <style>.game{max-width:880px}#status{min-height:1.4em;font-weight:600;text-align:center}.groups{display:flex;gap:24px;justify-content:center;font-size:.9rem}.groups .on{color:#ffd23f}</style>
+</head>
+<body>
+  <a class="back" href="../">← Mini Arcade</a>
+  <div class="game">
+    <h1>8-Ball Pool</h1>
+    <div class="groups"><div id="p1">Player 1: <b id="g1">open</b></div><div id="p2">Player 2: <b id="g2">open</b></div></div>
+    <p id="status"></p>
+    <canvas id="c" width="840" height="460"></canvas>
+    <p class="hint">Press on the table and pull back away from where you want to shoot, then let go. The further you pull, the harder the shot. After a foul, tap anywhere to place the white ball.</p>
+    <div style="display:flex;gap:8px"><button id="mode" class="primary">Mode: vs Computer</button><button id="restart">New game</button></div>
+  </div>
+  <script>
+  const cv = document.getElementById("c"), ctx = cv.getContext("2d");
+  const $ = id => document.getElementById(id);
+  const WD = 840, HT = 460, RAIL = 34, R = 10.5, PR = 19;
+  const L = RAIL, Rt = WD - RAIL, Tp = RAIL, Bt = HT - RAIL;
+  const POCKETS = [[L, Tp], [WD / 2, Tp - 4], [Rt, Tp], [L, Bt], [WD / 2, Bt + 4], [Rt, Bt]];
+  const COLORS = { 1: "#facc15", 2: "#2563eb", 3: "#dc2626", 4: "#7c3aed", 5: "#f97316", 6: "#16a34a", 7: "#7f1d1d", 8: "#111" };
+  const FRICTION = 0.988, STOP = 4;
+
+  let balls, turn, groups, mode = "cpu", state, ballInHand, shot, aim = null, msg = "", winner = null, cpuTimer = 0;
+
+  function newGame() {
+    balls = [{ n: 0, x: L + (Rt - L) * 0.25, y: HT / 2, vx: 0, vy: 0, in: false }];
+    const order = [1, 9, 2, 10, 8, 3, 11, 4, 12, 5, 13, 6, 14, 7, 15];
+    // put 8 in the middle of row 3, a stripe and a solid in the back corners
+    const rack = [1, 10, 2, 9, 8, 3, 11, 4, 12, 5, 13, 6, 14, 15, 7];
+    let k = 0; const fx = L + (Rt - L) * 0.72;
+    for (let row = 0; row < 5; row++) for (let i = 0; i <= row; i++) {
+      balls.push({ n: rack[k++], x: fx + row * R * 1.76, y: HT / 2 + (i - row / 2) * R * 2.04, vx: 0, vy: 0, in: false });
+    }
+    turn = 0; groups = [null, null]; state = "aim"; ballInHand = false; winner = null; aim = null;
+    msg = "Break!"; hud();
+  }
+
+  const cue = () => balls[0];
+  const isSolid = n => n >= 1 && n <= 7, isStripe = n => n >= 9;
+  const groupOf = n => (isSolid(n) ? "solids" : isStripe(n) ? "stripes" : null);
+  const left = g => balls.filter(b => !b.in && groupOf(b.n) === g).length;
+  const onEight = p => groups[p] && left(groups[p]) === 0;
+  const legalTarget = (p, n) => groups[p] ? (onEight(p) ? n === 8 : groupOf(n) === groups[p]) : n !== 8;
+  const name = p => (p === 1 && mode === "cpu" ? "Computer" : "Player " + (p + 1));
+
+  function hud() {
+    $("g1").textContent = groups[0] ? `${groups[0]} (${left(groups[0])} left)` : "open";
+    $("g2").textContent = groups[1] ? `${groups[1]} (${left(groups[1])} left)` : "open";
+    $("p1").className = turn === 0 ? "on" : ""; $("p2").className = turn === 1 ? "on" : "";
+    $("p2").firstChild.textContent = name(1) + ": ";
+    $("status").textContent = winner !== null ? `🏆 ${name(winner)} wins! ${msg}` : `${name(turn)}'s turn. ${msg}`;
+  }
+
+  // ---------- physics ----------
+  function moving() { return balls.some(b => !b.in && (b.vx || b.vy)); }
+  function physics(dt) {
+    const steps = 8, h = dt / steps;
+    for (let s = 0; s < steps; s++) {
+      for (const b of balls) {
+        if (b.in) continue;
+        b.x += b.vx * h; b.y += b.vy * h;
+        // pockets
+        for (const [px, py] of POCKETS) if (Math.hypot(b.x - px, b.y - py) < PR) { pot(b); break; }
+        if (b.in) continue;
+        const nearPocket = POCKETS.some(([px, py]) => Math.hypot(b.x - px, b.y - py) < PR + 14);
+        if (!nearPocket) {
+          if (b.x < L + R) { b.x = L + R; b.vx = Math.abs(b.vx) * 0.78; }
+          if (b.x > Rt - R) { b.x = Rt - R; b.vx = -Math.abs(b.vx) * 0.78; }
+          if (b.y < Tp + R) { b.y = Tp + R; b.vy = Math.abs(b.vy) * 0.78; }
+          if (b.y > Bt - R) { b.y = Bt - R; b.vy = -Math.abs(b.vy) * 0.78; }
+        } else if (b.x < L - R || b.x > Rt + R || b.y < Tp - R || b.y > Bt + R) pot(b);
+      }
+      for (let i = 0; i < balls.length; i++) for (let j = i + 1; j < balls.length; j++) {
+        const a = balls[i], b = balls[j];
+        if (a.in || b.in) continue;
+        const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+        if (d > 0 && d < 2 * R) {
+          const nx = dx / d, ny = dy / d, overlap = 2 * R - d;
+          a.x -= nx * overlap / 2; a.y -= ny * overlap / 2; b.x += nx * overlap / 2; b.y += ny * overlap / 2;
+          const rel = (a.vx - b.vx) * nx + (a.vy - b.vy) * ny;
+          if (rel > 0) {
+            const imp = rel * 0.97;
+            a.vx -= imp * nx; a.vy -= imp * ny; b.vx += imp * nx; b.vy += imp * ny;
+            if (shot && shot.first === null) { if (a.n === 0) shot.first = b.n; else if (b.n === 0) shot.first = a.n; }
+          }
+        }
+      }
+    }
+    const f = Math.pow(FRICTION, dt * 60);
+    for (const b of balls) {
+      b.vx *= f; b.vy *= f;
+      if (Math.hypot(b.vx, b.vy) < STOP) { b.vx = 0; b.vy = 0; }
+    }
+  }
+  function pot(b) { b.in = true; b.vx = b.vy = 0; if (shot) shot.potted.push(b.n); }
+
+  // ---------- rules ----------
+  function shoot(angle, power) {
+    const c = cue(); c.vx = Math.cos(angle) * power; c.vy = Math.sin(angle) * power;
+    shot = { first: null, potted: [] }; state = "rolling"; msg = ""; aim = null; hud();
+  }
+  function endShot() {
+    const p = turn, o = 1 - p, potted = shot.potted, scratch = potted.includes(0);
+    const own = potted.filter(n => n !== 0 && n !== 8);
+    let foul = scratch || shot.first === null || !legalTarget(p, shot.first);
+    if (groups[p] === null && shot.first === 8) foul = true;
+
+    if (potted.includes(8)) {
+      const wasOnEight = groups[p] && left(groups[p]) === 0 && shot.first === 8;
+      winner = wasOnEight && !scratch ? p : o;
+      msg = winner === p ? "Sank the 8-ball!" : "The 8-ball went down too early.";
+      if (mode === "cpu" && winner === 0) localStorage.setItem("arcade-best-pool", Number(localStorage.getItem("arcade-best-pool") || 0) + 1);
+      state = "over"; hud(); return;
+    }
+    if (groups[p] === null && own.length && !foul) {
+      groups[p] = groupOf(own[0]); groups[o] = groups[p] === "solids" ? "stripes" : "solids";
+    }
+    const pottedOwn = own.some(n => groups[p] === null || groupOf(n) === groups[p]);
+    if (scratch) { const c = cue(); c.in = false; c.x = L + (Rt - L) * 0.25; c.y = HT / 2; }
+    if (foul) {
+      turn = o; ballInHand = true;
+      msg = scratch ? "Foul: white ball potted. Ball in hand." : shot.first === null ? "Foul: no ball hit. Ball in hand." : "Foul: wrong ball hit first. Ball in hand.";
+    } else if (pottedOwn) { msg = "Nice shot, go again!"; }
+    else { turn = o; msg = ""; }
+    state = "aim"; shot = null; hud();
+    if (turn === 1 && mode === "cpu") cpuTimer = 0.9;
+  }
+
+  // ---------- computer player ----------
+  function clearPath(x1, y1, x2, y2, skip) {
+    for (const b of balls) {
+      if (b.in || skip.includes(b)) continue;
+      const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy);
+      const t = Math.max(0, Math.min(1, ((b.x - x1) * dx + (b.y - y1) * dy) / (len * len)));
+      if (Math.hypot(x1 + dx * t - b.x, y1 + dy * t - b.y) < 2 * R) return false;
+    }
+    return true;
+  }
+  function cpuPlay() {
+    const c = cue();
+    if (ballInHand) { placeCue(L + (Rt - L) * 0.25 + Math.random() * 40, HT / 2 + (Math.random() - .5) * 80); }
+    let best = null;
+    for (const b of balls) {
+      if (b.in || b.n === 0 || !legalTarget(1, b.n)) continue;
+      for (const [px, py] of POCKETS) {
+        const dx = px - b.x, dy = py - b.y, d = Math.hypot(dx, dy);
+        const gx = b.x - dx / d * 2 * R, gy = b.y - dy / d * 2 * R; // ghost ball
+        const ax = gx - c.x, ay = gy - c.y, ad = Math.hypot(ax, ay);
+        const cut = Math.acos(Math.max(-1, Math.min(1, (ax * dx + ay * dy) / (ad * d))));
+        if (cut > 1.25) continue;
+        let score = cut * 2 + d / 400 + ad / 600;
+        if (!clearPath(c.x, c.y, gx, gy, [c, b])) score += 5;
+        if (!clearPath(b.x, b.y, px, py, [b])) score += 4;
+        if (!best || score < best.score) best = { score, angle: Math.atan2(ay, ax), dist: ad + d };
+      }
+    }
+    if (!best) { // just hit any legal ball
+      const t = balls.find(b => !b.in && b.n && legalTarget(1, b.n)) || balls.find(b => !b.in && b.n);
+      best = { angle: Math.atan2(t.y - c.y, t.x - c.x), dist: 400 };
+    }
+    const wobble = (Math.random() - 0.5) * 0.035;
+    shoot(best.angle + wobble, Math.min(1500, 380 + best.dist * 1.5));
+  }
+
+  // ---------- input ----------
+  function placeCue(x, y) {
+    const c = cue();
+    x = Math.max(L + R, Math.min(Rt - R, x)); y = Math.max(Tp + R, Math.min(Bt - R, y));
+    if (balls.some(b => b !== c && !b.in && Math.hypot(b.x - x, b.y - y) < 2 * R + 1)) return false;
+    c.x = x; c.y = y; c.in = false; ballInHand = false; return true;
+  }
+  function pt(e) { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * WD / r.width, (e.clientY - r.top) * HT / r.height]; }
+  cv.addEventListener("pointerdown", e => {
+    if (state === "over") { newGame(); return; }
+    if (state !== "aim" || (turn === 1 && mode === "cpu")) return;
+    const [x, y] = pt(e);
+    if (ballInHand) { if (placeCue(x, y)) { msg = "White ball placed. Take your shot."; hud(); } return; }
+    aim = { sx: x, sy: y, x, y }; cv.setPointerCapture(e.pointerId);
+  });
+  cv.addEventListener("pointermove", e => { if (aim) { const [x, y] = pt(e); aim.x = x; aim.y = y; } else if (state === "aim") hover = pt(e); });
+  cv.addEventListener("pointerup", () => {
+    if (!aim) return;
+    const c = cue(), pull = Math.hypot(aim.x - aim.sx, aim.y - aim.sy);
+    if (pull > 8) shoot(Math.atan2(c.y - aim.y, c.x - aim.x) , Math.min(pull, 220) * 7.5);
+    aim = null;
+  });
+  let hover = null;
+
+  // ---------- drawing ----------
+  function drawTable() {
+    ctx.fillStyle = "#4a2511"; ctx.fillRect(0, 0, WD, HT);
+    ctx.fillStyle = "#5c2f16"; ctx.fillRect(8, 8, WD - 16, HT - 16);
+    ctx.fillStyle = "#0b6b3a"; ctx.fillRect(L - 6, Tp - 6, Rt - L + 12, Bt - Tp + 12);
+    const g = ctx.createRadialGradient(WD / 2, HT / 2, 50, WD / 2, HT / 2, 480); g.addColorStop(0, "#14904f"); g.addColorStop(1, "#0b6b3a");
+    ctx.fillStyle = g; ctx.fillRect(L, Tp, Rt - L, Bt - Tp);
+    ctx.strokeStyle = "rgba(255,255,255,.12)"; ctx.beginPath(); ctx.moveTo(L + (Rt - L) * 0.25, Tp); ctx.lineTo(L + (Rt - L) * 0.25, Bt); ctx.stroke();
+    ctx.fillStyle = "#f5deb3"; [0.25, 0.5, 0.75].forEach(f => { ctx.beginPath(); ctx.arc(L + (Rt - L) * f, Tp - 17, 2.5, 0, 7); ctx.arc(L + (Rt - L) * f, Bt + 17, 2.5, 0, 7); ctx.fill(); });
+    POCKETS.forEach(([x, y]) => { ctx.fillStyle = "#050505"; ctx.beginPath(); ctx.arc(x, y, PR, 0, 7); ctx.fill(); });
+  }
+  function drawBall(b) {
+    if (b.in) return;
+    ctx.save(); ctx.translate(b.x, b.y);
+    ctx.fillStyle = "rgba(0,0,0,.3)"; ctx.beginPath(); ctx.arc(2, 3, R, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.arc(0, 0, R, 0, 7); ctx.clip();
+    if (b.n === 0) { ctx.fillStyle = "#fbfbf5"; ctx.fillRect(-R, -R, 2 * R, 2 * R); }
+    else if (b.n <= 8) { ctx.fillStyle = COLORS[b.n]; ctx.fillRect(-R, -R, 2 * R, 2 * R); }
+    else { ctx.fillStyle = "#fbfbf5"; ctx.fillRect(-R, -R, 2 * R, 2 * R); ctx.fillStyle = COLORS[b.n - 8]; ctx.fillRect(-R, -R * 0.55, 2 * R, R * 1.1); }
+    if (b.n) { ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(0, 0, R * 0.48, 0, 7); ctx.fill();
+      ctx.fillStyle = "#111"; ctx.font = "bold 8px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(b.n, 0, 0.5); }
+    const sh = ctx.createRadialGradient(-R * .4, -R * .4, 1, 0, 0, R); sh.addColorStop(0, "rgba(255,255,255,.55)"); sh.addColorStop(.4, "rgba(255,255,255,0)"); sh.addColorStop(1, "rgba(0,0,0,.25)");
+    ctx.fillStyle = sh; ctx.fillRect(-R, -R, 2 * R, 2 * R);
+    ctx.restore();
+  }
+  function firstHit(x, y, dx, dy) { // where would the cue ball first touch another ball
+    let best = null;
+    for (const b of balls) {
+      if (b.in || b.n === 0) continue;
+      const fx = b.x - x, fy = b.y - y, t = fx * dx + fy * dy; if (t <= 0) continue;
+      const perp = Math.hypot(fx - dx * t, fy - dy * t); if (perp > 2 * R) continue;
+      const back = Math.sqrt(4 * R * R - perp * perp), dist = t - back;
+      if (!best || dist < best.dist) best = { dist, b };
+    }
+    return best;
+  }
+  function drawAim() {
+    const c = cue(); if (c.in || ballInHand) return;
+    let ang, power = 0;
+    if (aim) { ang = Math.atan2(c.y - aim.y, c.x - aim.x); power = Math.min(Math.hypot(aim.x - aim.sx, aim.y - aim.sy), 220) / 220; }
+    else if (hover && !(turn === 1 && mode === "cpu")) ang = Math.atan2(hover[1] - c.y, hover[0] - c.x);
+    else return;
+    const dx = Math.cos(ang), dy = Math.sin(ang);
+    const hit = firstHit(c.x, c.y, dx, dy), len = hit ? hit.dist : 900;
+    ctx.setLineDash([6, 6]); ctx.strokeStyle = "rgba(255,255,255,.55)"; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(c.x, c.y); ctx.lineTo(c.x + dx * len, c.y + dy * len); ctx.stroke(); ctx.setLineDash([]);
+    if (hit) {
+      const gx = c.x + dx * len, gy = c.y + dy * len;
+      ctx.strokeStyle = "rgba(255,255,255,.7)"; ctx.beginPath(); ctx.arc(gx, gy, R, 0, 7); ctx.stroke();
+      const nx = hit.b.x - gx, ny = hit.b.y - gy, nd = Math.hypot(nx, ny);
+      ctx.strokeStyle = "rgba(255,210,63,.8)"; ctx.beginPath(); ctx.moveTo(hit.b.x, hit.b.y); ctx.lineTo(hit.b.x + nx / nd * 60, hit.b.y + ny / nd * 60); ctx.stroke();
+    }
+    // cue stick
+    const back = 14 + power * 70;
+    ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(ang);
+    const grd = ctx.createLinearGradient(-back - 300, 0, -back, 0); grd.addColorStop(0, "#3b1f0e"); grd.addColorStop(0.8, "#d9a066"); grd.addColorStop(1, "#f5f0e1");
+    ctx.fillStyle = grd; ctx.fillRect(-back - 300, -3.5, 300, 7);
+    ctx.fillStyle = "#38bdf8"; ctx.fillRect(-back - 4, -3.5, 4, 7);
+    ctx.restore();
+    if (aim) { ctx.fillStyle = "rgba(0,0,0,.5)"; ctx.fillRect(WD / 2 - 100, 12, 200, 10); ctx.fillStyle = power > .8 ? "#ef4444" : "#ffd23f"; ctx.fillRect(WD / 2 - 100, 12, 200 * power, 10); }
+  }
+  function drawPotted() {
+    const potted = balls.filter(b => b.in && b.n); let x = 20;
+    potted.forEach(b => { const s = { ...b, in: false, x, y: HT - 14 }; ctx.save(); ctx.scale(1, 1); drawBall(s); ctx.restore(); x += 24; });
+  }
+
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min((now - last) / 1000, 0.033); last = now;
+    if (state === "rolling") { physics(dt); if (!moving()) endShot(); }
+    if (state === "aim" && turn === 1 && mode === "cpu" && winner === null) { cpuTimer -= dt; if (cpuTimer <= 0) { cpuTimer = 99; cpuPlay(); } }
+    drawTable(); balls.forEach(drawBall); if (state === "aim") drawAim(); drawPotted();
+    if (ballInHand && state === "aim" && !(turn === 1 && mode === "cpu")) { ctx.fillStyle = "#fff"; ctx.font = "bold 10px 'Press Start 2P', monospace"; ctx.textAlign = "center"; ctx.fillText("Tap the table to place the white ball", WD / 2, 26); }
+    if (state === "over") {
+      ctx.fillStyle = "rgba(0,0,0,.6)"; ctx.fillRect(0, HT / 2 - 40, WD, 80);
+      ctx.fillStyle = "#ffd23f"; ctx.font = "18px 'Press Start 2P', monospace"; ctx.textAlign = "center"; ctx.fillText(`${name(winner)} wins!`, WD / 2, HT / 2 + 2);
+      ctx.fillStyle = "#fff"; ctx.font = "9px 'Press Start 2P', monospace"; ctx.fillText("Tap to play again", WD / 2, HT / 2 + 26);
+    }
+    requestAnimationFrame(frame);
+  }
+  $("mode").onclick = () => { mode = mode === "cpu" ? "2p" : "cpu"; $("mode").textContent = "Mode: " + (mode === "cpu" ? "vs Computer" : "2 Players"); newGame(); };
+  $("restart").onclick = newGame;
+  newGame(); requestAnimationFrame(frame);
+  </script>
+</body>
+</html>

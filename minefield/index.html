@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Minefield · Mini Arcade</title>
+  <link rel="stylesheet" href="../arcade.css">
+  <style>
+    #board{display:grid;gap:3px;user-select:none;touch-action:manipulation}
+    .cell{width:32px;height:32px;border-radius:6px;background:#2a2a52;display:grid;place-items:center;font-weight:800;font-size:1rem;cursor:pointer;transition:background .1s}
+    .cell:hover{background:#3a3a6e}.cell.open{background:#12122a;cursor:default}.cell.boom{background:#b91c1c}
+    @media(max-width:560px){.cell{width:24px;height:24px;font-size:.8rem}}
+    .levels button.active{border-color:#ffd23f;color:#ffd23f}
+  </style>
+</head>
+<body>
+  <a class="back" href="../">← Mini Arcade</a>
+  <div class="game">
+    <h1>Minefield</h1>
+    <div class="hud"><div><span>Mines left</span><b id="left">0</b></div><div><span>Time</span><b id="time">0</b></div><div><span>Best</span><b id="best">–</b></div></div>
+    <div class="levels" style="display:flex;gap:6px"><button data-l="0">Easy</button><button data-l="1" class="active">Medium</button><button data-l="2">Hard</button><button id="flagMode" class="touch-only">🚩 Flag mode: off</button></div>
+    <div id="board"></div>
+    <p class="hint" id="msg">Click to dig. Right-click (or turn on flag mode) to flag a mine. Numbers tell you how many mines touch that square.</p>
+  </div>
+  <script>
+  const LEVELS = [[9, 9, 10, "Easy"], [14, 12, 28, "Medium"], [18, 14, 48, "Hard"]];
+  const COLORS = ["", "#60a5fa", "#4ade80", "#f87171", "#c084fc", "#fbbf24", "#22d3ee", "#f472b6", "#fff"];
+  const $ = id => document.getElementById(id), board = $("board");
+  let lv = 1, W, H, M, cells, first, over, flags, opened, timer, secs, flagMode = false;
+  const key = () => "arcade-best-minefield-" + lv;
+  function newGame() {
+    [W, H, M] = LEVELS[lv]; first = true; over = false; flags = 0; opened = 0; secs = 0; clearInterval(timer); timer = null;
+    $("time").textContent = 0; $("left").textContent = M; $("best").textContent = localStorage.getItem(key()) ? localStorage.getItem(key()) + "s" : "–";
+    $("msg").textContent = "Click to dig. Right-click (or turn on flag mode) to flag a mine.";
+    cells = []; board.innerHTML = ""; board.style.gridTemplateColumns = `repeat(${W}, auto)`;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const el = document.createElement("div"); el.className = "cell";
+      const c = { x, y, mine: false, n: 0, open: false, flag: false, el };
+      el.onclick = () => flagMode ? toggleFlag(c) : dig(c);
+      el.oncontextmenu = e => { e.preventDefault(); toggleFlag(c); };
+      cells.push(c); board.appendChild(el);
+    }
+  }
+  const at = (x, y) => x >= 0 && y >= 0 && x < W && y < H ? cells[y * W + x] : null;
+  const around = c => { const r = []; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const n = at(c.x + dx, c.y + dy); if (n && n !== c) r.push(n); } return r; };
+  function plant(safe) { // first click is always safe, and so are its neighbours
+    const banned = new Set([safe, ...around(safe)]);
+    let placed = 0;
+    while (placed < M) { const c = cells[Math.floor(Math.random() * cells.length)]; if (!c.mine && !banned.has(c)) { c.mine = true; placed++; } }
+    cells.forEach(c => c.n = around(c).filter(n => n.mine).length);
+  }
+  function dig(c) {
+    if (over || c.flag) return;
+    if (c.open) { // chord: open neighbours if flags match the number
+      const nb = around(c); if (nb.filter(n => n.flag).length === c.n) nb.forEach(n => { if (!n.open && !n.flag) dig(n); }); return;
+    }
+    if (first) { first = false; plant(c); timer = setInterval(() => $("time").textContent = ++secs, 1000); }
+    if (c.mine) return lose(c);
+    const stack = [c];
+    while (stack.length) {
+      const k = stack.pop(); if (k.open || k.flag) continue;
+      k.open = true; opened++; k.el.classList.add("open");
+      if (k.n) { k.el.textContent = k.n; k.el.style.color = COLORS[k.n]; } else around(k).forEach(n => { if (!n.open) stack.push(n); });
+    }
+    if (opened === W * H - M) win();
+  }
+  function toggleFlag(c) {
+    if (over || c.open) return;
+    c.flag = !c.flag; flags += c.flag ? 1 : -1; c.el.textContent = c.flag ? "🚩" : ""; $("left").textContent = M - flags;
+  }
+  function lose(hit) {
+    over = true; clearInterval(timer);
+    cells.forEach(c => { if (c.mine) { c.el.textContent = "💣"; c.el.classList.add("open"); } else if (c.flag) c.el.textContent = "❌"; });
+    hit.el.classList.add("boom"); $("msg").textContent = "💥 Boom! Pick a level button to try again.";
+  }
+  function win() {
+    over = true; clearInterval(timer);
+    cells.forEach(c => { if (c.mine) c.el.textContent = "🚩"; });
+    const best = Number(localStorage.getItem(key()) || Infinity);
+    if (secs < best) { localStorage.setItem(key(), secs); $("best").textContent = secs + "s"; }
+    $("msg").textContent = `🎉 Cleared in ${secs} seconds!`;
+  }
+  document.querySelectorAll(".levels [data-l]").forEach(b => b.onclick = () => {
+    lv = +b.dataset.l; document.querySelectorAll(".levels [data-l]").forEach(x => x.classList.toggle("active", x === b)); newGame();
+  });
+  $("flagMode").onclick = () => { flagMode = !flagMode; $("flagMode").textContent = "🚩 Flag mode: " + (flagMode ? "on" : "off"); };
+  newGame();
+  </script>
+</body>
+</html>
