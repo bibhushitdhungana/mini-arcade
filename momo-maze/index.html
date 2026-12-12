@@ -7,12 +7,12 @@
   <link rel="stylesheet" href="../arcade.css">
 </head>
 <body>
-  <a class="back" href="../?from=momo-maze">← Back to the street</a>
+  <a class="back" href="../?from=momo-maze">← Back to the town square</a>
   <div class="game">
     <h1>Momo Maze</h1>
     <div class="hud"><div><span>Score</span><b id="score">0</b></div><div><span>Best</span><b id="best">0</b></div><div><span>Level</span><b id="level">1</b></div><div><span>Lives</span><b id="lives">❤❤❤</b></div></div>
     <canvas id="c" width="456" height="504"></canvas>
-    <p class="hint">Arrow keys / WASD or swipe. Eat every momo 🥟. Grab the achar jar 🫙 to cool down the chilis and chase them!</p>
+    <p class="hint">Maya Didi's momos escaped into the alleys! Arrow keys / WASD or swipe. Eat every momo 🥟 and grab the achar jar 🫙 to cool down the chili monsters and chase them.</p>
     <div class="pad touch-only"><span></span><button data-d="up">▲</button><span></span><button data-d="left">◀</button><button data-d="pause">⏯</button><button data-d="right">▶</button><span></span><button data-d="down">▼</button><span></span></div>
   </div>
   <script>
@@ -169,12 +169,12 @@
 
   // ---------- drawing ----------
   function drawMaze() {
-    ctx.fillStyle = "#05030f"; ctx.fillRect(0, 0, cv.width, cv.height);
+    ctx.fillStyle = "#1c0f0a"; ctx.fillRect(0, 0, cv.width, cv.height);
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       const c = MAP[y][x];
       if (c === "#") {
-        ctx.fillStyle = "#1b0f4a"; ctx.fillRect(x * T + 2, y * T + 2, T - 4, T - 4);
-        ctx.strokeStyle = "#7b5cff"; ctx.lineWidth = 1.5; ctx.strokeRect(x * T + 3.5, y * T + 3.5, T - 7, T - 7);
+        ctx.fillStyle = "#8a3a1e"; ctx.fillRect(x * T + 1, y * T + 1, T - 2, T - 2);
+        ctx.fillStyle = "#a8461d"; ctx.fillRect(x * T + 2, y * T + 3, 9, 5); ctx.fillRect(x * T + 13, y * T + 3, 9, 5); ctx.fillRect(x * T + 7, y * T + 10, 10, 5); ctx.fillRect(x * T + 2, y * T + 17, 9, 5); ctx.fillRect(x * T + 13, y * T + 17, 9, 5);
       } else if (c === "-") {
         ctx.fillStyle = "#ff8fb1"; ctx.fillRect(x * T, y * T + T / 2 - 2, T, 4);
       }

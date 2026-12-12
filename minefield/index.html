@@ -3,24 +3,24 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Minefield · Mini Arcade</title>
+  <title>Lakhey's Field · Mini Arcade</title>
   <link rel="stylesheet" href="../arcade.css">
   <style>
     #board{display:grid;gap:3px;user-select:none;touch-action:manipulation}
-    .cell{width:32px;height:32px;border-radius:6px;background:#2a2a52;display:grid;place-items:center;font-weight:800;font-size:1rem;cursor:pointer;transition:background .1s}
-    .cell:hover{background:#3a3a6e}.cell.open{background:#12122a;cursor:default}.cell.boom{background:#b91c1c}
+    .cell{width:32px;height:32px;border-radius:4px;background:#3f6212;box-shadow:inset 0 -3px 0 #365314;display:grid;place-items:center;font-weight:800;font-size:1rem;cursor:pointer;transition:background .1s}
+    .cell:hover{background:#4d7c0f}.cell.open{background:#2b1d14;box-shadow:none;cursor:default}.cell.boom{background:#b91c1c}
     @media(max-width:560px){.cell{width:24px;height:24px;font-size:.8rem}}
     .levels button.active{border-color:#ffd23f;color:#ffd23f}
   </style>
 </head>
 <body>
-  <a class="back" href="../?from=minefield">← Back to the street</a>
+  <a class="back" href="../?from=minefield">← Back to the town square</a>
   <div class="game">
-    <h1>Minefield</h1>
-    <div class="hud"><div><span>Mines left</span><b id="left">0</b></div><div><span>Time</span><b id="time">0</b></div><div><span>Best</span><b id="best">–</b></div></div>
-    <div class="levels" style="display:flex;gap:6px"><button data-l="0">Easy</button><button data-l="1" class="active">Medium</button><button data-l="2">Hard</button><button id="flagMode" class="touch-only">🚩 Flag mode: off</button></div>
+    <h1>Lakhey's Field</h1>
+    <div class="hud"><div><span>Masks left</span><b id="left">0</b></div><div><span>Time</span><b id="time">0</b></div><div><span>Best</span><b id="best">–</b></div></div>
+    <div class="levels" style="display:flex;gap:6px"><button data-l="0">Easy</button><button data-l="1" class="active">Medium</button><button data-l="2">Hard</button><button id="flagMode" class="touch-only">🏮 Mark mode: off</button></div>
     <div id="board"></div>
-    <p class="hint" id="msg">Click to dig. Right-click (or turn on flag mode) to flag a mine. Numbers tell you how many mines touch that square.</p>
+    <p class="hint" id="msg">Lakhey hid demon masks under the grass. Click to search a patch. Right-click (or mark mode) to hang a lantern where you think a mask is. Numbers tell you how many masks touch that patch.</p>
   </div>
   <script>
   const LEVELS = [[9, 9, 10, "Easy"], [14, 12, 28, "Medium"], [18, 14, 48, "Hard"]];
@@ -31,7 +31,7 @@
   function newGame() {
     [W, H, M] = LEVELS[lv]; first = true; over = false; flags = 0; opened = 0; secs = 0; clearInterval(timer); timer = null;
     $("time").textContent = 0; $("left").textContent = M; $("best").textContent = localStorage.getItem(key()) ? localStorage.getItem(key()) + "s" : "–";
-    $("msg").textContent = "Click to dig. Right-click (or turn on flag mode) to flag a mine.";
+    $("msg").textContent = "Lakhey hid demon masks under the grass. Click to search a patch. Right-click (or mark mode) to hang a lantern where you think a mask is.";
     cells = []; board.innerHTML = ""; board.style.gridTemplateColumns = `repeat(${W}, auto)`;
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       const el = document.createElement("div"); el.className = "cell";
@@ -66,24 +66,24 @@
   }
   function toggleFlag(c) {
     if (over || c.open) return;
-    c.flag = !c.flag; flags += c.flag ? 1 : -1; c.el.textContent = c.flag ? "🚩" : ""; $("left").textContent = M - flags;
+    c.flag = !c.flag; flags += c.flag ? 1 : -1; c.el.textContent = c.flag ? "🏮" : ""; $("left").textContent = M - flags;
   }
   function lose(hit) {
     over = true; clearInterval(timer);
-    cells.forEach(c => { if (c.mine) { c.el.textContent = "💣"; c.el.classList.add("open"); } else if (c.flag) c.el.textContent = "❌"; });
-    hit.el.classList.add("boom"); $("msg").textContent = "💥 Boom! Pick a level button to try again.";
+    cells.forEach(c => { if (c.mine) { c.el.textContent = "👹"; c.el.classList.add("open"); } else if (c.flag) c.el.textContent = "❌"; });
+    hit.el.classList.add("boom"); $("msg").textContent = "👹 Lakhey caught you! Pick a level button to try again.";
   }
   function win() {
     over = true; clearInterval(timer);
-    cells.forEach(c => { if (c.mine) c.el.textContent = "🚩"; });
+    cells.forEach(c => { if (c.mine) c.el.textContent = "🏮"; });
     const best = Number(localStorage.getItem(key()) || Infinity);
     if (secs < best) { localStorage.setItem(key(), secs); $("best").textContent = secs + "s"; }
-    $("msg").textContent = `🎉 Cleared in ${secs} seconds!`;
+    $("msg").textContent = `🎉 You found all of Lakhey's masks in ${secs} seconds!`;
   }
   document.querySelectorAll(".levels [data-l]").forEach(b => b.onclick = () => {
     lv = +b.dataset.l; document.querySelectorAll(".levels [data-l]").forEach(x => x.classList.toggle("active", x === b)); newGame();
   });
-  $("flagMode").onclick = () => { flagMode = !flagMode; $("flagMode").textContent = "🚩 Flag mode: " + (flagMode ? "on" : "off"); };
+  $("flagMode").onclick = () => { flagMode = !flagMode; $("flagMode").textContent = "🏮 Mark mode: " + (flagMode ? "on" : "off"); };
   newGame();
   </script>
 </body>

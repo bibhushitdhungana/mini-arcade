@@ -1,15 +1,17 @@
 /* Shared arcade look: neon, pixel font, CRT scanlines. Each game still runs if this file fails to load. */
 @import url("https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap");
 * { box-sizing: border-box; margin: 0; }
-:root { --neon: #ffd23f; --pink: #ff2e88; --cyan: #22e4ff; --px: "Press Start 2P", monospace; }
+:root { --neon: #f5c542; --pink: #c2410c; --cyan: #fbbf77; --px: "Press Start 2P", monospace; }
 body {
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #05010f; color: #f2f2f2;
   min-height: 100vh; padding: 16px; overflow-x: hidden;
+  background-color: #1a0b10;
   background-image:
-    radial-gradient(ellipse at 50% -20%, rgba(124,58,237,.55) 0%, transparent 60%),
-    linear-gradient(transparent 60%, rgba(255,46,136,.12)),
-    repeating-linear-gradient(90deg, rgba(34,228,255,.06) 0 1px, transparent 1px 60px),
-    repeating-linear-gradient(0deg, rgba(34,228,255,.06) 0 1px, transparent 1px 60px);
+    radial-gradient(ellipse at 50% -20%, rgba(194,65,12,.45) 0%, transparent 60%),
+    linear-gradient(transparent 55%, rgba(20,8,46,.6)),
+    repeating-linear-gradient(0deg, rgba(0,0,0,.35) 0 2px, transparent 2px 14px),
+    repeating-linear-gradient(90deg, rgba(0,0,0,.25) 0 2px, transparent 2px 28px),
+    linear-gradient(#3a160e, #24100c);
 }
 /* CRT scanlines + vignette over everything */
 body::after {
@@ -28,16 +30,16 @@ a { color: var(--neon); }
   text-shadow: 0 0 6px var(--neon), 0 0 22px rgba(255,210,63,.7), 3px 3px 0 var(--pink); text-align: center;
 }
 .hud { display: flex; gap: 22px; font-family: var(--px); font-size: .7rem; flex-wrap: wrap; justify-content: center; }
-.hud div { background: rgba(0,0,0,.45); border: 2px solid #3b2a7a; padding: 8px 12px; border-radius: 4px; box-shadow: 0 0 12px rgba(124,58,237,.4) inset; }
+.hud div { background: rgba(43,20,8,.8); border: 2px solid #d4af37; padding: 8px 12px; border-radius: 4px; box-shadow: 0 0 12px rgba(124,58,237,.4) inset; }
 .hud span { color: var(--cyan); margin-right: 6px; }
 .hud b { color: #fff; text-shadow: 0 0 6px #fff; }
 canvas {
   display: block; max-width: 100%; height: auto; border-radius: 6px; background: #000; touch-action: none;
-  border: 3px solid #2a1a5e; box-shadow: 0 0 0 3px #000, 0 0 30px rgba(34,228,255,.35), 0 0 80px rgba(255,46,136,.25);
+  border: 4px solid #6b3a1c; box-shadow: 0 0 0 3px #d4af37, 0 0 0 6px #2b1408, 0 0 60px rgba(245,197,66,.25);
 }
 .hint { color: #9a9fb8; font-size: .85rem; text-align: center; max-width: 560px; line-height: 1.5; }
 button {
-  font-family: var(--px); font-size: .62rem; background: #120a2e; color: #fff; border: 2px solid #3b2a7a; border-radius: 4px;
+  font-family: var(--px); font-size: .62rem; background: #3a1a0c; color: #fde68a; border: 2px solid #d4af37; border-radius: 4px;
   padding: 11px 14px; cursor: pointer; text-transform: uppercase; box-shadow: 0 4px 0 #000;
 }
 button:hover { border-color: var(--cyan); box-shadow: 0 4px 0 #000, 0 0 14px rgba(34,228,255,.6); }

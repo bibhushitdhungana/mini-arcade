@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ratha Rush · Mini Arcade</title>
+  <link rel="stylesheet" href="../arcade.css">
+  <style>.game{max-width:900px}</style>
+</head>
+<body>
+  <a class="back" href="../?from=ratha-rush">← Back to the town square</a>
+  <div class="game">
+    <h1>Ratha Rush</h1>
+    <div class="hud"><div><span>Distance</span><b id="dist">0m</b></div><div><span>Best</span><b id="best">0</b></div><div><span>Blessings</span><b id="lives">🪔🪔🪔</b></div></div>
+    <canvas id="c" width="880" height="500"></canvas>
+    <p class="hint">Help Kancha Dai pull the giant chariot of the rain god through the old city. Hold <b>→</b> to pull harder and <b>←</b> to hold back. Pulling makes the tall tower sway back; holding back makes it sway forward. Keep it upright! When prayer-flag lines hang low, lean the tower on purpose to slip under them. On a phone, hold the right or left side of the screen.</p>
+  </div>
+  <script>
+  const cv = document.getElementById("c"), ctx = cv.getContext("2d"), WD = 880, HT = 500, ROAD = 420;
+  const $ = id => document.getElementById(id), KEY = "arcade-best-ratha-rush";
+  const PX = "'Press Start 2P', monospace";
+  $("best").textContent = (localStorage.getItem(KEY) || 0) + "m";
+  const PIVOT_X = 300, TOWER = 260;        // tower length in px
+  let th, om, v, dist, lives, state, input, wires, holes, gusts, gust, parts, msg, msgT, t = 0, wheelA = 0, shake = 0, nextWire, nextHole;
+
+  function reset() {
+    th = 0.02; om = 0; v = 1.5; dist = 0; bonus = 0; lives = 3; state = "ready"; input = 0; wires = []; holes = []; parts = []; gust = 0; msg = ""; msgT = 0;
+    nextWire = 40; nextHole = 18; hud();
+  }
+  function hud() {
+    $("dist").textContent = Math.floor(dist) + "m"; $("lives").textContent = "🪔".repeat(Math.max(0, lives)) || "–";
+  }
+  function say(m) { msg = m; msgT = 1.6; }
+
+  // sound
+  let actx = null;
+  function tone(f, d, type, vol) { try { actx = actx || new AudioContext(); const o = actx.createOscillator(), g = actx.createGain(); o.type = type || "sine"; o.frequency.value = f; g.gain.setValueAtTime(vol || .06, actx.currentTime); g.gain.exponentialRampToValueAtTime(.0001, actx.currentTime + d); o.connect(g).connect(actx.destination); o.start(); o.stop(actx.currentTime + d); } catch (e) {} }
+
+  // ---------- simulation ----------
+  function update(dt) {
+    t += dt; if (msgT > 0) msgT -= dt; shake *= 0.9;
+    parts.forEach(p => { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 300 * dt; p.t -= dt; }); parts = parts.filter(p => p.t > 0);
+    if (state === "ready") { th = Math.sin(t * 1.5) * 0.05; return; }
+    if (state === "fallen") { om += Math.sign(th || 1) * 6 * dt; th += om * dt; if (Math.abs(th) > 1.45) { th = Math.sign(th) * 1.45; om = 0; } return; }
+
+    // the crowd's pull = acceleration of the chariot base
+    const diff = Math.min(1 + dist / 600, 2.2);
+    let a = 0;
+    if (input > 0 && v < 9) a = 2.4; else if (input < 0 && v > -1.5) a = -2.4;
+    v += a * dt; v = Math.max(-1.5, Math.min(9, v));
+    // wind gusts
+    if (gust === 0 && Math.random() < dt * 0.06 * diff) { gust = (Math.random() < .5 ? -1 : 1) * (0.5 + Math.random() * 0.6); gusts = 2.5; say(gust > 0 ? "WIND FROM BEHIND!" : "HEADWIND!"); }
+    if (gust) { gusts -= dt; if (gusts <= 0) gust = 0; }
+    // inverted pendulum: gravity tips it, acceleration of the base swings it the other way
+    const alpha = 2.1 * Math.sin(th) - 1.15 * a * Math.cos(th) / 2.4 * 1.6 - 0.35 * om + gust * 0.9;
+    om += alpha * dt; th += om * dt;
+    // move along the street
+    const dx = v * dt; dist += Math.max(0, dx); wheelA += dx / 0.9;
+    const pxPerM = 46;
+    // spawn potholes and prayer-flag lines ahead
+    if (dist > nextHole) { holes.push({ m: dist + 18 }); nextHole = dist + 10 + Math.random() * 22 / diff; }
+    if (dist > nextWire) {
+      const ratio = Math.max(0.8, 0.97 - dist / 4000);   // lower wires as you go
+      wires.push({ m: dist + 22, h: TOWER * ratio, hit: false, done: false, sway: Math.random() * 6 });
+      nextWire = dist + 34 + Math.random() * 30 / diff;
+    }
+    holes.forEach(h => { if (!h.done && h.m <= dist) { h.done = true; om += (Math.random() < .5 ? -1 : 1) * (0.25 + Math.abs(v) * 0.09); shake = 6; tone(70, .15, "triangle", .12); } });
+    wires.forEach(w => {
+      if (!w.done && w.m <= dist) {
+        w.done = true;
+        const tipH = TOWER * Math.cos(th);
+        if (tipH > w.h + 4) {
+          w.hit = true; lives--; hud(); shake = 10; om -= Math.sign(v || 1) * 0.5; tone(180, .3, "sawtooth", .08); say("SNAGGED THE PRAYER FLAGS!");
+          for (let k = 0; k < 14; k++) parts.push({ x: PIVOT_X + Math.sin(th) * w.h, y: ROAD - 40 - w.h, vx: (Math.random() - .5) * 200, vy: -Math.random() * 120, t: 1.4, c: ["#2563eb", "#f5f5f5", "#dc2626", "#16a34a", "#facc15"][k % 5] });
+          if (lives <= 0) return fall();
+        } else { dist += 0; bonus += 25; say("SLIPPED UNDER! +25"); tone(660, .12); setTimeout(() => tone(880, .15), 90); }
+      }
+    });
+    wires = wires.filter(w => (w.m - dist) * pxPerM > -PIVOT_X - 60);
+    holes = holes.filter(h => (h.m - dist) * pxPerM > -PIVOT_X - 60);
+    if (Math.abs(th) > 0.78) fall();
+  }
+  let bonus = 0;
+  function score() { return Math.floor(dist) + bonus; }
+  function fall() {
+    state = "fallen"; om = th * 2; tone(90, .8, "sawtooth", .1); setTimeout(() => tone(60, 1, "triangle", .12), 200);
+    const s = score(), b = Number(localStorage.getItem(KEY) || 0);
+    if (s > b) { localStorage.setItem(KEY, s); $("best").textContent = s + "m"; }
+  }
+
+  // ---------- drawing ----------
+  function rect(x, y, w, h, c) { ctx.fillStyle = c; ctx.fillRect(x, y, w, h); }
+  function background() {
+    const g = ctx.createLinearGradient(0, 0, 0, ROAD); g.addColorStop(0, "#1e3a5f"); g.addColorStop(.6, "#f59e0b"); g.addColorStop(1, "#fcd9a0");
+    rect(0, 0, WD, ROAD, null); ctx.fillStyle = g; ctx.fillRect(0, 0, WD, ROAD);
+    // rain clouds (it's the rain god's festival)
+    for (let k = 0; k < 5; k++) { const x = ((k * 230 - dist * 4) % 1150 + 1150) % 1150 - 130; ctx.fillStyle = "rgba(255,255,255,.55)"; ctx.beginPath(); ctx.ellipse(x, 60 + k * 14, 70, 18, 0, 0, 7); ctx.ellipse(x + 40, 52 + k * 14, 40, 16, 0, 0, 7); ctx.fill(); }
+    // far temples
+    const off1 = (dist * 10) % 300;
+    for (let x = -off1 - 300; x < WD + 300; x += 300) {
+      ctx.fillStyle = "#8a4a32"; ctx.fillRect(x + 40, ROAD - 170, 70, 120);
+      for (let k = 0; k < 3; k++) { const w = 100 - k * 24, y = ROAD - 170 - k * 30; ctx.fillStyle = "#5b2a17"; ctx.beginPath(); ctx.moveTo(x + 75 - w / 2, y); ctx.lineTo(x + 75 + w / 2, y); ctx.lineTo(x + 75 + w / 2 - 16, y - 22); ctx.lineTo(x + 75 - w / 2 + 16, y - 22); ctx.fill(); }
+      ctx.fillStyle = "#d4af37"; ctx.fillRect(x + 73, ROAD - 270, 4, 18);
+    }
+    // near houses
+    const off2 = (dist * 30) % 220;
+    for (let x = -off2 - 220; x < WD + 220; x += 220) {
+      ctx.fillStyle = "#9a3412"; ctx.fillRect(x, ROAD - 150, 200, 150);
+      ctx.fillStyle = "#7c2d12"; for (let y = ROAD - 146; y < ROAD; y += 10) ctx.fillRect(x, y, 200, 2);
+      ctx.fillStyle = "#3f1d0b"; ctx.fillRect(x - 10, ROAD - 160, 220, 12);
+      [[30, 40], [120, 40], [75, 90]].forEach(([wx, wy]) => { ctx.fillStyle = "#2b1408"; ctx.fillRect(x + wx - 2, ROAD - 150 + wy - 2, 44, 34); ctx.fillStyle = "#6b3a1c"; ctx.fillRect(x + wx, ROAD - 150 + wy, 40, 30); ctx.fillStyle = "#ffb347"; for (let i = 0; i < 40; i += 6) for (let j = 0; j < 30; j += 6) ctx.fillRect(x + wx + i + 2, ROAD - 150 + wy + j + 2, 2, 2); });
+      // devotees on balconies
+      ctx.fillStyle = "#e2ad80"; ctx.beginPath(); ctx.arc(x + 50, ROAD - 104, 5, 0, 7); ctx.arc(x + 140, ROAD - 104, 5, 0, 7); ctx.fill();
+    }
+    // road
+    ctx.fillStyle = "#7a3b24"; ctx.fillRect(0, ROAD, WD, HT - ROAD);
+    const off3 = (dist * 46) % 24;
+    for (let y = ROAD; y < HT; y += 8) for (let x = -off3 - 24 + ((y / 8) % 2) * 12; x < WD; x += 24) { ctx.fillStyle = (x + y) % 3 ? "#93452a" : "#86402a"; ctx.fillRect(x, y + 1, 22, 6); }
+  }
+  const pxOf = m => PIVOT_X + (m - dist) * 46;
+  function drawHoles() { holes.forEach(h => { const x = pxOf(h.m); ctx.fillStyle = "#2b1408"; ctx.beginPath(); ctx.ellipse(x, ROAD + 34, 26, 6, 0, 0, 7); ctx.fill(); }); }
+  function drawWires(front) {
+    wires.forEach(w => {
+      const x = pxOf(w.m), y = ROAD - 40 - w.h;
+      if (!front) { // far pole
+        ctx.fillStyle = "#3b2418"; ctx.fillRect(x + 18, y - 30, 6, ROAD - y + 30);
+        if (!w.hit) {
+          ctx.strokeStyle = "rgba(0,0,0,.35)"; ctx.setLineDash([4, 6]); ctx.beginPath(); ctx.moveTo(x - 90, y); ctx.lineTo(x + 90, y); ctx.stroke(); ctx.setLineDash([]);
+        }
+        return;
+      }
+      if (w.hit) return;
+      // the line seen end-on: a bunch of flags hanging at the line's height
+      ctx.strokeStyle = "#444"; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x + 21, y - 30); ctx.quadraticCurveTo(x - 10, y + 6, x - 40, y - 10); ctx.stroke();
+      for (let k = 0; k < 7; k++) { const fx = x + 16 - k * 8, fy = y - 24 + k * 4 - (k > 3 ? (k - 3) * 6 : 0) + Math.sin(t * 4 + k + w.sway) * 2; ctx.fillStyle = ["#2563eb", "#f5f5f5", "#dc2626", "#16a34a", "#facc15"][k % 5]; ctx.fillRect(fx, fy, 7, 10); }
+      // warning marker on the near side
+      ctx.fillStyle = "#facc15"; ctx.font = `10px ${PX}`; ctx.textAlign = "center"; if (x > PIVOT_X + 30 && x < WD) ctx.fillText("▼", x, y - 40);
+    });
+  }
+  function drawCrowd() {
+    // pullers ahead of the chariot holding the rope
+    const pace = t * (2 + Math.abs(v) * 1.4);
+    ctx.strokeStyle = "#a16207"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(PIVOT_X + 70, ROAD - 30); ctx.lineTo(WD, ROAD - 34 + Math.sin(t * 3) * 2); ctx.stroke();
+    for (let k = 0; k < 9; k++) {
+      const x = PIVOT_X + 110 + k * 58, lean = input > 0 ? 0.35 : input < 0 ? -0.25 : 0.12, step = Math.sin(pace + k) * 5;
+      ctx.save(); ctx.translate(x, ROAD); ctx.rotate(lean);
+      ctx.fillStyle = "#1f1f1f"; ctx.fillRect(-6 + step / 2, -14, 4, 14); ctx.fillRect(2 - step / 2, -14, 4, 14);
+      ctx.fillStyle = ["#b91c1c", "#f8fafc", "#a16207", "#1d4ed8"][k % 4]; ctx.fillRect(-7, -34, 14, 20);
+      ctx.fillStyle = "#c58a5a"; ctx.beginPath(); ctx.arc(0, -40, 6, 0, 7); ctx.fill();
+      ctx.fillStyle = k % 3 ? "#111" : "#dc2626"; ctx.fillRect(-6, -46, 12, 4);
+      ctx.restore();
+    }
+  }
+  function drawChariot() {
+    const bx = PIVOT_X, by = ROAD - 40, sh = (Math.random() - .5) * shake;
+    // base and wheels with painted eyes
+    [-70, 70].forEach(o => {
+      ctx.save(); ctx.translate(bx + o + sh, ROAD - 2 - 34); ctx.rotate(wheelA);
+      ctx.fillStyle = "#3f2a14"; ctx.beginPath(); ctx.arc(0, 0, 34, 0, 7); ctx.fill(); ctx.fillStyle = "#6b4423"; ctx.beginPath(); ctx.arc(0, 0, 26, 0, 7); ctx.fill();
+      ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.ellipse(-9, -2, 7, 4, 0, 0, 7); ctx.ellipse(9, -2, 7, 4, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = "#111"; ctx.beginPath(); ctx.arc(-9, -2, 3, 0, 7); ctx.arc(9, -2, 3, 0, 7); ctx.fill();
+      ctx.restore();
+    });
+    ctx.fillStyle = "#7c4a1e"; ctx.fillRect(bx - 100 + sh, by - 20, 200, 26); ctx.fillStyle = "#a16207"; ctx.fillRect(bx - 106 + sh, by - 24, 212, 6);
+    ctx.fillStyle = "#d4af37"; for (let k = -96; k < 96; k += 16) ctx.fillRect(bx + k + sh, by - 10, 8, 4);
+    // tower
+    ctx.save(); ctx.translate(bx + sh, by - 24); ctx.rotate(th);
+    ctx.fillStyle = "#b45309"; ctx.fillRect(-40, -44, 80, 44); ctx.fillStyle = "#7f1d1d"; ctx.fillRect(-30, -38, 60, 34);
+    ctx.fillStyle = "#fde047"; ctx.fillRect(-8, -34, 16, 28); ctx.fillStyle = "#dc2626"; ctx.beginPath(); ctx.arc(0, -26, 5, 0, 7); ctx.fill();
+    ctx.fillStyle = "#2a1408"; ctx.beginPath(); ctx.moveTo(-58, -44); ctx.lineTo(58, -44); ctx.lineTo(36, -64); ctx.lineTo(-36, -64); ctx.fill(); ctx.fillStyle = "#d4af37"; ctx.fillRect(-58, -46, 116, 3);
+    const tiers = 18, top = TOWER;
+    for (let k = 0; k < tiers; k++) { const y = -64 - k * (top - 80) / tiers, w = 70 - k * 3.4; ctx.fillStyle = k % 2 ? "#166534" : "#15803d"; ctx.fillRect(-w / 2, y - 12, w, 13); ctx.fillStyle = "#14532d"; ctx.fillRect(-w / 2, y - 12, 4, 13); ctx.fillStyle = "#22c55e"; ctx.fillRect(w / 2 - 6, y - 12, 3, 13); }
+    ctx.fillStyle = "#facc15"; ctx.fillRect(-2, -top, 5, 22); ctx.beginPath(); ctx.arc(0, -top, 6, 0, 7); ctx.fill();
+    ctx.fillStyle = "#dc2626"; ctx.beginPath(); ctx.moveTo(2, -top - 30); ctx.lineTo(30 + Math.sin(t * 6) * 4, -top - 24); ctx.lineTo(2, -top - 16); ctx.fill(); ctx.fillStyle = "#7c4a1e"; ctx.fillRect(0, -top - 32, 3, 20);
+    ctx.restore();
+  }
+  function meter() {
+    const cx = WD - 90, cy = 70, r = 50;
+    ctx.fillStyle = "rgba(43,20,8,.85)"; ctx.beginPath(); ctx.arc(cx, cy, r + 10, Math.PI, 0); ctx.fill();
+    [[-0.78, -0.5, "#dc2626"], [-0.5, -0.25, "#f59e0b"], [-0.25, 0.25, "#16a34a"], [0.25, 0.5, "#f59e0b"], [0.5, 0.78, "#dc2626"]].forEach(([a, b, c]) => { ctx.strokeStyle = c; ctx.lineWidth = 8; ctx.beginPath(); ctx.arc(cx, cy, r, -Math.PI / 2 + a * 2, -Math.PI / 2 + b * 2); ctx.stroke(); });
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.sin(th * 2) * (r - 4), cy - Math.cos(th * 2) * (r - 4)); ctx.stroke();
+    ctx.fillStyle = "#fde68a"; ctx.font = `7px ${PX}`; ctx.textAlign = "center"; ctx.fillText("LEAN", cx, cy + 14);
+    // speed
+    ctx.fillStyle = "rgba(43,20,8,.85)"; ctx.fillRect(20, 20, 160, 26); ctx.fillStyle = "#16a34a"; ctx.fillRect(24, 24, Math.max(0, v) / 9 * 152, 18);
+    ctx.fillStyle = "#fde68a"; ctx.textAlign = "left"; ctx.fillText("PULL SPEED", 26, 58);
+    if (gust) { ctx.fillStyle = "#fff"; ctx.font = `12px ${PX}`; ctx.fillText(gust > 0 ? ">>>" : "<<<", 200, 40); }
+  }
+  function draw() {
+    $("dist").textContent = score() + "m";
+    background(); drawHoles(); drawWires(false); drawChariot(); drawCrowd(); drawWires(true);
+    parts.forEach(p => { ctx.fillStyle = p.c; ctx.fillRect(p.x, p.y, 6, 8); });
+    meter();
+    ctx.textAlign = "center";
+    if (msgT > 0) { ctx.globalAlpha = Math.min(1, msgT); ctx.fillStyle = "#fff"; ctx.strokeStyle = "#000"; ctx.lineWidth = 4; ctx.font = `14px ${PX}`; ctx.strokeText(msg, WD / 2, 120); ctx.fillText(msg, WD / 2, 120); ctx.globalAlpha = 1; }
+    ctx.fillStyle = "#fff"; ctx.strokeStyle = "#000"; ctx.lineWidth = 4; ctx.font = `16px ${PX}`; ctx.strokeText(score() + "m", WD / 2, 40); ctx.fillText(score() + "m", WD / 2, 40);
+    if (state === "ready") panel("RATHA RUSH", ["HOLD RIGHT TO PULL, LEFT TO HOLD BACK", "KEEP THE TOWER UPRIGHT", "LEAN IT UNDER LOW FLAG LINES", "", "PRESS ANY KEY OR TAP TO START"]);
+    if (state === "fallen" && Math.abs(th) >= 1.4) panel("THE CHARIOT HAS FALLEN!", [`DISTANCE ${score()}m`, `BEST ${localStorage.getItem(KEY) || 0}m`, "", "TAP OR PRESS SPACE TO TRY AGAIN"]);
+  }
+  function panel(title, lines) {
+    ctx.fillStyle = "rgba(20,8,6,.8)"; ctx.fillRect(WD / 2 - 300, 150, 600, 70 + lines.length * 22);
+    ctx.strokeStyle = "#d4af37"; ctx.lineWidth = 3; ctx.strokeRect(WD / 2 - 300, 150, 600, 70 + lines.length * 22);
+    ctx.fillStyle = "#f5c542"; ctx.font = `18px ${PX}`; ctx.fillText(title, WD / 2, 192);
+    ctx.fillStyle = "#fff"; ctx.font = `9px ${PX}`; lines.forEach((l, i) => ctx.fillText(l, WD / 2, 226 + i * 22));
+  }
+  let last = performance.now();
+  function frame(now) { const dt = Math.min((now - last) / 1000, .033); last = now; update(dt); draw(); requestAnimationFrame(frame); }
+
+  function start() { if (state === "ready") { state = "play"; tone(523, .1); } else if (state === "fallen" && Math.abs(th) >= 1.4) { reset(); state = "play"; } }
+  const keys = {};
+  function setInput() { input = (keys.ArrowRight || keys.d || keys.D ? 1 : 0) - (keys.ArrowLeft || keys.a || keys.A ? 1 : 0); }
+  addEventListener("keydown", e => { keys[e.key] = true; setInput(); if (e.key.startsWith("Arrow") || e.key === " ") e.preventDefault(); start(); });
+  addEventListener("keyup", e => { keys[e.key] = false; setInput(); });
+  cv.addEventListener("pointerdown", e => { start(); const r = cv.getBoundingClientRect(); input = e.clientX - r.left > r.width / 2 ? 1 : -1; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener("pointermove", e => { if (e.buttons) { const r = cv.getBoundingClientRect(); input = e.clientX - r.left > r.width / 2 ? 1 : -1; } });
+  ["pointerup", "pointercancel"].forEach(ev => cv.addEventListener(ev, () => input = 0));
+  reset(); requestAnimationFrame(frame);
+  </script>
+</body>
+</html>

@@ -3,24 +3,24 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Mini Arcade</title>
-  <meta name="description" content="Walk down Arcade Street and step into six original retro games, by Bibhushit Dhungana.">
+  <title>Mini Arcade · A Medieval Nepali Town</title>
+  <meta name="description" content="Walk through a medieval Nepali town square and step into seven original arcade games, by Bibhushit Dhungana.">
   <link rel="stylesheet" href="arcade.css">
   <style>
-    body { padding: 12px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
-    #world { width: min(100%, calc((100vh - 170px) * 16 / 9), 1280px); aspect-ratio: 16 / 9; image-rendering: pixelated; image-rendering: crisp-edges; cursor: pointer; }
-    .controls { display: flex; gap: 10px; align-items: center; }
-    .controls button { width: 64px; height: 56px; font-size: 1rem; }
-    #quick { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
-    #quick button { background: rgba(0,0,0,.5); }
+    body { padding: 10px; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+    #world { width: min(100%, calc((100vh - 150px) * 16 / 9), 1400px); aspect-ratio: 16 / 9; image-rendering: pixelated; image-rendering: crisp-edges; cursor: pointer; }
+    .controls { display: grid; grid-template-columns: repeat(3, 56px); gap: 6px; }
+    .controls button { height: 50px; font-size: .9rem; padding: 0; }
+    #quick { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
+    #quick button { background: rgba(0,0,0,.5); font-size: .5rem; }
     .hint { font-size: .8rem; }
   </style>
 </head>
 <body>
   <canvas id="world"></canvas>
-  <div class="controls touch-only"><button data-k="left">◀</button><button data-k="up" class="primary">▲</button><button data-k="right">▶</button></div>
-  <p class="hint">Walk with ← → (or A / D). Stand at a door and press ↑, Enter or Space to go inside. You can also click or tap a house to walk there.</p>
+  <div class="controls touch-only"><span></span><button data-k="up">▲</button><span></span><button data-k="left">◀</button><button data-k="go" class="primary">GO</button><button data-k="right">▶</button><span></span><button data-k="down">▼</button><span></span></div>
+  <p class="hint">Walk with the arrow keys or WASD, or tap anywhere. Stand in front of a place and press ↑ or Enter to step inside.</p>
   <div id="quick"></div>
-  <script src="world.js"></script>
+  <script src="town.js"></script>
 </body>
 </html>

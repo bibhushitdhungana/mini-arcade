@@ -3,23 +3,25 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Brick Breaker · Mini Arcade</title>
+  <title>Bell Breaker · Mini Arcade</title>
   <link rel="stylesheet" href="../arcade.css">
 </head>
 <body>
-  <a class="back" href="../?from=brick-breaker">← Back to the street</a>
+  <a class="back" href="../?from=brick-breaker">← Back to the town square</a>
   <div class="game">
-    <h1>Brick Breaker</h1>
+    <h1>Bell Breaker</h1>
     <div class="hud"><div><span>Score</span><b id="score">0</b></div><div><span>Best</span><b id="best">0</b></div><div><span>Level</span><b id="level">1</b></div><div><span>Lives</span><b id="lives">❤❤❤</b></div></div>
     <canvas id="c" width="560" height="640"></canvas>
-    <p class="hint">Move with the mouse, your finger or ←/→. Click, tap or press Space to launch. Catch the falling power-ups: ⬌ wider paddle, ✦ multi-ball, 🐢 slow ball.</p>
+    <p class="hint">Baje Hari needs every temple bell rung! Move the wooden beam with the mouse, your finger or ←/→. Click, tap or Space to launch. Catch the offerings: ⬌ wider beam, ✦ more balls, 🐢 slow ball.</p>
   </div>
   <script>
   const cv = document.getElementById("c"), ctx = cv.getContext("2d"), WD = 560, HT = 640;
   const $ = id => document.getElementById(id), KEY = "arcade-best-brick-breaker";
   $("best").textContent = localStorage.getItem(KEY) || 0;
   const COLS = 10, BW = 50, BH = 20, GAP = 4, TOP = 70;
-  const PALETTE = ["#ef4444", "#f97316", "#facc15", "#22c55e", "#06b6d4", "#3b82f6", "#a855f7"];
+  const PALETTE = ["#e8b04a", "#c98a2e", "#d4a017", "#b87333", "#cd7f32", "#a0522d", "#daa520"];
+  let actx = null;
+  function ring(row) { try { actx = actx || new AudioContext(); const base = 880 - row * 70; [1, 2.76, 5.4].forEach((m, k) => { const o = actx.createOscillator(), g = actx.createGain(); o.type = "sine"; o.frequency.value = base * m; g.gain.setValueAtTime(.08 / (k + 1), actx.currentTime); g.gain.exponentialRampToValueAtTime(.0001, actx.currentTime + 1.2 / (k + 1)); o.connect(g).connect(actx.destination); o.start(); o.stop(actx.currentTime + 1.3); }); } catch (e) {} }
   let paddle, balls, bricks, drops, parts, score, lives, level, state, keys = {}, slowT = 0, wideT = 0;
 
   function makeLevel() {
@@ -30,7 +32,7 @@
       if (level % 3 === 2 && (r + c) % 2 === 1) continue;
       if (level % 3 === 0 && (c === 4 || c === 5) && r % 2) continue;
       const hp = r < Math.floor(level / 2) ? 2 : 1;
-      bricks.push({ x: 8 + c * (BW + GAP), y: TOP + r * (BH + GAP), hp, color: PALETTE[r % PALETTE.length] });
+      bricks.push({ x: 8 + c * (BW + GAP), y: TOP + r * (BH + GAP), hp, row: r, color: PALETTE[r % PALETTE.length], swing: 0 });
     }
     resetBall();
   }
@@ -74,7 +76,7 @@
           if (b.x + 7 > br.x && b.x - 7 < br.x + BW && b.y + 7 > br.y && b.y - 7 < br.y + BH) {
             const ox = Math.min(b.x + 7 - br.x, br.x + BW - (b.x - 7)), oy = Math.min(b.y + 7 - br.y, br.y + BH - (b.y - 7));
             if (ox < oy) b.vx = -b.vx; else b.vy = -b.vy;
-            br.hp--; score += 10;
+            br.hp--; score += 10; br.swing = 1; ring(br.row);
             if (br.hp <= 0) {
               burst(br.x + BW / 2, br.y + BH / 2, br.color); score += 10;
               if (Math.random() < 0.13) drops.push({ x: br.x + BW / 2, y: br.y, kind: ["wide", "multi", "slow"][Math.floor(Math.random() * 3)] });
@@ -105,18 +107,30 @@
 
   function round(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x, y, w, h, r) : ctx.rect(x, y, w, h); ctx.fill(); }
   function draw() {
-    const g = ctx.createLinearGradient(0, 0, 0, HT); g.addColorStop(0, "#0b0820"); g.addColorStop(1, "#160b33");
+    const g = ctx.createLinearGradient(0, 0, 0, HT); g.addColorStop(0, "#2a0f0a"); g.addColorStop(1, "#120806");
     ctx.fillStyle = g; ctx.fillRect(0, 0, WD, HT);
-    bricks.forEach(b => { if (b.hp <= 0) return; ctx.fillStyle = b.color; ctx.globalAlpha = b.hp > 1 ? 1 : 0.85; round(b.x, b.y, BW, BH, 4);
-      if (b.hp > 1) { ctx.fillStyle = "rgba(255,255,255,.45)"; ctx.fillRect(b.x + 4, b.y + 4, BW - 8, 3); } ctx.globalAlpha = 1; });
+    ctx.strokeStyle = "rgba(212,175,55,.35)"; ctx.lineWidth = 1;
+    const rowsN = Math.max(0, ...bricks.filter(b => b.hp > 0).map(b => b.row + 1)); for (let y = TOP - 2; y < TOP + rowsN * (BH + GAP); y += BH + GAP) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(WD, y); ctx.stroke(); }
+    bricks.forEach(b => { if (b.hp <= 0) return; b.swing *= 0.94;
+      const cx = b.x + BW / 2, a = Math.sin(performance.now() / 60) * 0.35 * b.swing;
+      ctx.save(); ctx.translate(cx, b.y - 2); ctx.rotate(a);
+      ctx.fillStyle = "#3f3f46"; ctx.fillRect(-1, 0, 2, 4);
+      ctx.fillStyle = b.hp > 1 ? "#7c4a12" : b.color;
+      ctx.beginPath(); ctx.moveTo(-9, 5); ctx.quadraticCurveTo(-11, 4, -12, 16); ctx.lineTo(-17, 21); ctx.lineTo(17, 21); ctx.lineTo(12, 16); ctx.quadraticCurveTo(11, 4, 9, 5); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = "rgba(255,240,200,.45)"; ctx.fillRect(-6, 8, 3, 8);
+      ctx.fillStyle = b.hp > 1 ? "#d4af37" : "rgba(0,0,0,.25)"; ctx.fillRect(-16, 18, 32, 2);
+      ctx.fillStyle = "#3b2a14"; ctx.beginPath(); ctx.arc(0, 22, 2.5, 0, 7); ctx.fill();
+      ctx.restore(); });
     parts.forEach(p => { ctx.globalAlpha = p.t / .6; ctx.fillStyle = p.color; ctx.fillRect(p.x, p.y, 4, 4); }); ctx.globalAlpha = 1;
     drops.forEach(d => { ctx.fillStyle = "#ffd23f"; round(d.x - 14, d.y - 9, 28, 18, 9); ctx.fillStyle = "#111"; ctx.font = "bold 12px system-ui"; ctx.textAlign = "center"; ctx.fillText({ wide: "⬌", multi: "✦", slow: "🐢" }[d.kind], d.x, d.y + 4); });
-    ctx.fillStyle = wideT > 0 ? "#ffd23f" : "#e5e7eb"; ctx.shadowColor = "#7c3aed"; ctx.shadowBlur = 16;
-    round(paddle.x - paddle.w / 2, HT - 40, paddle.w, 12, 6); ctx.shadowBlur = 0;
-    balls.forEach(b => { ctx.fillStyle = slowT > 0 ? "#67e8f9" : "#fff"; ctx.beginPath(); ctx.arc(b.x, b.y, 7, 0, 7); ctx.fill(); });
+    ctx.fillStyle = "#6b3a1c"; ctx.shadowColor = "#f5c542"; ctx.shadowBlur = wideT > 0 ? 18 : 8;
+    round(paddle.x - paddle.w / 2, HT - 40, paddle.w, 12, 3); ctx.shadowBlur = 0;
+    ctx.fillStyle = "#d4af37"; ctx.fillRect(paddle.x - paddle.w / 2, HT - 40, 6, 12); ctx.fillRect(paddle.x + paddle.w / 2 - 6, HT - 40, 6, 12);
+    ctx.fillStyle = "#8b5a2b"; for (let k = -paddle.w / 2 + 10; k < paddle.w / 2 - 8; k += 10) ctx.fillRect(paddle.x + k, HT - 37, 6, 1);
+    balls.forEach(b => { const gg = ctx.createRadialGradient(b.x - 2, b.y - 2, 1, b.x, b.y, 7); gg.addColorStop(0, "#fff7d6"); gg.addColorStop(1, slowT > 0 ? "#7dd3fc" : "#d4af37"); ctx.fillStyle = gg; ctx.beginPath(); ctx.arc(b.x, b.y, 7, 0, 7); ctx.fill(); });
     ctx.textAlign = "center";
     if (state === "serve") { ctx.fillStyle = "#fff"; ctx.font = "10px 'Press Start 2P', monospace"; ctx.fillText("Click, tap or press Space to launch", WD / 2, HT / 2 + 60); }
-    if (state === "over") { ctx.fillStyle = "rgba(0,0,0,.6)"; ctx.fillRect(0, HT / 2 - 40, WD, 80); ctx.fillStyle = "#ffd23f"; ctx.font = "18px 'Press Start 2P', monospace"; ctx.fillText("GAME OVER · " + score, WD / 2, HT / 2 + 2); ctx.fillStyle = "#fff"; ctx.font = "9px 'Press Start 2P', monospace"; ctx.fillText("Click or press Space to play again", WD / 2, HT / 2 + 26); }
+    if (state === "over") { ctx.fillStyle = "rgba(0,0,0,.6)"; ctx.fillRect(0, HT / 2 - 40, WD, 80); ctx.fillStyle = "#ffd23f"; ctx.font = "18px 'Press Start 2P', monospace"; ctx.fillText("THE BELLS FALL SILENT · " + score, WD / 2, HT / 2 + 2); ctx.fillStyle = "#fff"; ctx.font = "9px 'Press Start 2P', monospace"; ctx.fillText("Click or press Space to play again", WD / 2, HT / 2 + 26); }
   }
   let last = performance.now();
   function frame(now) { const dt = Math.min((now - last) / 1000, 0.033); last = now; update(dt); draw(); requestAnimationFrame(frame); }
