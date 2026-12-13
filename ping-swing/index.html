@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Linge Ping · Mini Arcade</title>
+<link rel="stylesheet" href="../arcade.css">
+</head>
+<body data-scene="festival">
+<main class="game">
+  <a class="back" href="../?from=ping-swing">← Back to the valley</a>
+  <h1>Linge Ping</h1>
+  <p class="sub">The Dashain bamboo swing in Hari's field</p>
+  <div class="hud"><div><span>Score</span><b id="score">0</b></div><div><span>Time</span><b id="time">60</b></div><div><span>Best</span><b id="best">0</b></div></div>
+  <div class="frame"><canvas id="c" width="880" height="560"></canvas></div>
+  <p class="hint">Press Space or tap at the very end of each swing to pump higher. Kick the bell!</p>
+</main>
+<script src="../ambience.js"></script>
+<script>
+(() => {
+const GAME_ID = "ping-swing";
+const cv = document.getElementById("c"), g = cv.getContext("2d"), W = 880, H = 560, TAU = Math.PI * 2, SERIF = "Cinzel, Georgia, serif";
+const DPR = Math.min(2, devicePixelRatio || 1); cv.width = W * DPR; cv.height = H * DPR; g.scale(DPR, DPR);
+const $ = id => document.getElementById(id), BEST = "arcade-best-" + GAME_ID; $("best").textContent = localStorage.getItem(BEST) || 0;
+const circ = (x, y, r, c) => { g.beginPath(); g.arc(x, y, Math.max(0, r), 0, TAU); g.fillStyle = c; g.fill(); };
+const ell = (x, y, rx, ry, c, rot = 0) => { g.beginPath(); g.ellipse(x, y, Math.abs(rx), Math.abs(ry), rot, 0, TAU); g.fillStyle = c; g.fill(); };
+const rect = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+const poly = (p, c) => { g.beginPath(); p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fillStyle = c; g.fill(); };
+const line = (x1, y1, x2, y2, c, w = 1) => { g.strokeStyle = c; g.lineWidth = w; g.lineCap = "round"; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); };
+const lin = (x1, y1, x2, y2, s) => { const r = g.createLinearGradient(x1, y1, x2, y2); s.forEach(([o, c]) => r.addColorStop(o, c)); return r; };
+const rad = (x, y, r0, r1, s) => { const r = g.createRadialGradient(x, y, r0, x, y, r1); s.forEach(([o, c]) => r.addColorStop(o, c)); return r; };
+const glow = (x, y, r, c, a = 1) => { g.save(); g.globalCompositeOperation = "lighter"; g.globalAlpha = Math.max(0, Math.min(1, a)); g.fillStyle = rad(x, y, 0, r, [[0, c], [1, "rgba(0,0,0,0)"]]); g.fillRect(x - r, y - r, r * 2, r * 2); g.restore(); };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+let ac = null; const au = () => { if (!ac) try { ac = new AudioContext(); } catch (e) {} };
+function tone(f, d = .2, type = "sine", v = .05, delay = 0) { if (!ac) return; const t0 = ac.currentTime + delay, o = ac.createOscillator(), gn = ac.createGain(); o.type = type; o.frequency.value = f; gn.gain.setValueAtTime(0, t0); gn.gain.linearRampToValueAtTime(v, t0 + .01); gn.gain.exponentialRampToValueAtTime(.0001, t0 + d); o.connect(gn).connect(ac.destination); o.start(t0); o.stop(t0 + d + .05); }
+let pops = []; const pop = (x, y, s, c = "#fff", t = 1.2) => pops.push({ x, y, s, c, t });
+function drawPops(dt) { pops.forEach(p => { p.t -= dt; p.y -= 26 * dt; g.globalAlpha = clamp(p.t * 2, 0, 1); g.font = `900 19px ${SERIF}`; g.textAlign = "center"; g.textBaseline = "alphabetic"; g.strokeStyle = "rgba(0,0,0,.65)"; g.lineWidth = 4; g.strokeText(p.s, p.x, p.y); g.fillStyle = p.c; g.fillText(p.s, p.x, p.y); g.globalAlpha = 1; }); pops = pops.filter(p => p.t > 0); }
+function overlay(title, lines, prompt, tint = "rgba(15,6,4,.72)") { g.fillStyle = tint; g.fillRect(0, 0, W, H); g.textAlign = "center"; g.textBaseline = "alphabetic"; g.fillStyle = "#f3c969"; g.font = `900 44px ${SERIF}`; g.fillText(title, W / 2, 200); g.fillStyle = "#f5e8cc"; g.font = `500 20px Georgia, serif`; lines.forEach((l, i) => g.fillText(l, W / 2, 250 + i * 30)); g.fillStyle = "#fff"; g.font = `700 16px ${SERIF}`; g.fillText(prompt, W / 2, 350); }
+function saveBest(s) { const b = +localStorage.getItem(BEST) || 0; if (s > b) { localStorage.setItem(BEST, s); $("best").textContent = s; } }
+function hudSet(k, v) { const e = $(k); if (e) e.textContent = v; }
+function bar(x, y, w, h, f, c, label) { rect(x, y, w, h, "rgba(0,0,0,.5)"); rect(x, y, w * clamp(f, 0, 1), h, c); g.strokeStyle = "rgba(255,255,255,.35)"; g.lineWidth = 1; g.strokeRect(x + .5, y + .5, w - 1, h - 1); if (label) { g.fillStyle = "#fff"; g.font = `700 11px ${SERIF}`; g.textAlign = "left"; g.fillText(label, x, y - 5); } }
+const toXY = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height]; };
+function run(update, draw) { let last = performance.now(); const f = now => { const dt = clamp((now - last) / 1000, 0, .05); last = now; update(dt); draw(dt); requestAnimationFrame(f); }; requestAnimationFrame(f); }
+
+// Linge ping: pump the bamboo swing and kick the bell
+const PX = 440, PY = 46, L = 330;
+let state = "ready", T = 0, th, om, bellA, score, time, chain, ring, pumps = [], gust = 0, gustT = 5, sparks = [];
+function reset() { th = .25; om = 0; bellA = .7; score = 0; time = 60; chain = 0; ring = 0; hud(); }
+function hud() { hudSet("score", score); hudSet("time", Math.max(0, Math.ceil(time))); }
+function start() { reset(); state = "play"; }
+function pump() { if (state !== "play") return; const good = Math.abs(om) < .55 && Math.abs(th) > .12;
+  if (good) { om += -Math.sign(th) * (.55 + Math.min(.25, Math.abs(th) * .2)); pumps.push({ t: .6, ok: 1 }); tone(392 + Math.abs(th) * 300, .12, "triangle", .04); }
+  else { om *= .8; pumps.push({ t: .6, ok: 0 }); tone(160, .1, "square", .03); chain = 0; } }
+function update(dt) { T += dt; ring = Math.max(0, ring - dt); pumps.forEach(p => p.t -= dt); pumps = pumps.filter(p => p.t > 0);
+  if (state !== "play") { th = Math.sin(T * 1.2) * .2; return; } time -= dt; gustT -= dt; if (gustT < 0) { gust = gust ? 0 : (Math.random() - .5) * 1.2; gustT = gust ? 2 : 5 + Math.random() * 4; }
+  const prev = th; om += (-2.7 * Math.sin(th) - .05 * om + gust * .3) * dt; th += om * dt; th = clamp(th, -1.55, 1.55);
+  if (prev < bellA && th >= bellA) { chain++; const pts = 100 + chain * 25 + Math.round(bellA * 100); score += pts; ring = 1; pop(PX + Math.sin(bellA) * (L + 40), PY + Math.cos(bellA) * (L + 40) - 40, `DING! +${pts}`, "#fde047"); [988, 1318, 1568].forEach((f, k) => tone(f, 1.2, "sine", .05, k * .02)); bellA = Math.min(1.42, bellA + .07); for (let i = 0; i < 16; i++) sparks.push({ x: PX + Math.sin(bellA) * (L + 30), y: PY + Math.cos(bellA) * (L + 30), vx: (Math.random() - .5) * 300, vy: (Math.random() - .5) * 300, t: .8 }); }
+  sparks.forEach(s => { s.t -= dt; s.x += s.vx * dt; s.y += s.vy * dt; }); sparks = sparks.filter(s => s.t > 0);
+  if (time <= 0) { state = "over"; saveBest(score); } hud(); }
+function draw(dt) { g.fillStyle = lin(0, 0, 0, H, [[0, "#7cc4f0"], [.7, "#e9f6ff"], [1, "#e9f6ff"]]); g.fillRect(0, 0, W, H);
+  for (const [c, b, a] of [["#a7c7a0", 380, 60], ["#7fae6a", 420, 40]]) { g.beginPath(); g.moveTo(0, H); for (let x = 0; x <= W; x += 30) g.lineTo(x, b - Math.abs(Math.sin(x / 140 + a)) * a); g.lineTo(W, H); g.fillStyle = c; g.fill(); }
+  rect(0, 470, W, 90, "#6aa84f"); for (let i = 0; i < 40; i++) { const x = (i * 97) % W, y = 480 + (i * 37) % 70; circ(x, y, 5, i % 2 ? "#f97316" : "#facc15"); }
+  // kites
+  for (let i = 0; i < 3; i++) { const kx = 120 + i * 300 + Math.sin(T * .6 + i) * 30, ky = 80 + i * 20 + Math.cos(T * .8 + i) * 15; line(kx, ky, kx - 60, 470, "rgba(80,60,40,.3)", 1); poly([[kx, ky - 16], [kx + 13, ky], [kx, ky + 16], [kx - 13, ky]], ["#ec4899", "#22c55e", "#f59e0b"][i]); }
+  // bamboo frame
+  for (const [x1, x2] of [[300, 430], [580, 450]]) { line(x1, 480, x2, PY - 10, "#a3a24a", 12); line(x1, 480, x2, PY - 10, "#c9c66a", 5); for (let k = 1; k < 6; k++) { const f = k / 6; line(x1 + (x2 - x1) * f - 7, 480 + (PY - 10 - 480) * f, x1 + (x2 - x1) * f + 7, 480 + (PY - 10 - 480) * f, "#6b6a2a", 2); } }
+  line(400, PY, 480, PY, "#7a5a2a", 10);
+  // bell on its pole
+  const bx = PX + Math.sin(bellA) * (L + 34), by = PY + Math.cos(bellA) * (L + 34); line(bx + 30, by - 50, bx + 30, 480, "#7a5a2a", 6); line(bx + 30, by - 50, bx, by - 50, "#7a5a2a", 4); line(bx, by - 50, bx, by - 22, "#444", 2);
+  g.save(); g.translate(bx, by - 22); g.rotate(Math.sin(T * 25) * ring * .4); poly([[-10, 0], [10, 0], [16, 26], [-16, 26]], "#eab308"); circ(0, 26, 4, "#78350f"); g.restore(); if (ring) glow(bx, by, 90, "rgba(253,224,71,.6)", ring);
+  // the swing and the rider
+  const sx = PX + Math.sin(th) * L, sy = PY + Math.cos(th) * L; line(PX - 8, PY, sx - 8, sy, "#d6b36a", 3); line(PX + 8, PY, sx + 8, sy, "#d6b36a", 3);
+  g.save(); g.translate(sx, sy); g.rotate(-th); rect(-22, -4, 44, 8, "#7a5a2a"); const kick = Math.sign(om) * .5;
+  rr2(-10, -44, 20, 40, "#dc2626"); circ(0, -54, 11, "#e0aa80"); ell(0, -60, 12, 7, "#111"); g.save(); g.translate(0, 0); g.rotate(kick); line(-4, 0, -4 + 6, 28, "#1e3a8a", 5); line(4, 0, 4 + 6, 28, "#1e3a8a", 5); g.restore(); line(-9, -38, -8, -60, "#e0aa80", 4); line(9, -38, 8, -60, "#e0aa80", 4); g.restore();
+  sparks.forEach(s => circ(s.x, s.y, 2.5, "#fde047"));
+  // timing meter
+  const ready = Math.abs(om) < .55 && Math.abs(th) > .12; rr2(20, 20, 160, 46, "rgba(0,0,0,.4)"); g.fillStyle = ready ? "#86efac" : "#fca5a5"; g.font = `700 14px ${SERIF}`; g.textAlign = "left"; g.fillText(ready ? "PUMP NOW!" : "wait for the turn…", 32, 49);
+  pumps.forEach(p => { g.globalAlpha = p.t * 1.6; g.fillStyle = p.ok ? "#22c55e" : "#ef4444"; g.font = `900 22px ${SERIF}`; g.textAlign = "center"; g.fillText(p.ok ? "HUP!" : "oops", sx, sy - 90 - (1 - p.t) * 30); g.globalAlpha = 1; });
+  if (gust) { g.fillStyle = "#1e3a8a"; g.font = `700 13px ${SERIF}`; g.textAlign = "right"; g.fillText(gust > 0 ? "breeze ▶" : "◀ breeze", W - 20, 30); }
+  drawPops(dt);
+  if (state === "ready") overlay("LINGE PING", ["The Dashain bamboo swing. Press Space or tap at the very end of each swing", "to pump higher. Kick the bell with your feet. Each ring raises the bell."], "PRESS SPACE OR TAP TO START", "rgba(20,40,60,.5)");
+  if (state === "over") overlay("THE FESTIVAL ENDS", [`Score ${score}  ·  Rang ${Math.round((bellA - .7) / .07)} bells`], "PRESS SPACE OR TAP TO SWING AGAIN", "rgba(20,40,60,.5)"); }
+function rr2(x, y, w, h, c) { g.beginPath(); g.roundRect(x, y, w, h, 8); g.fillStyle = c; g.fill(); }
+reset(); run(update, draw);
+addEventListener("keydown", e => { if (e.key === " " || e.key.startsWith("Arrow")) e.preventDefault(); au(); if ((e.key === " " || e.key === "ArrowUp") && !e.repeat) { if (state !== "play") start(); else pump(); } });
+cv.addEventListener("pointerdown", () => { au(); if (state !== "play") start(); else pump(); });
+
+})();
+</script>
+</body>
+</html>

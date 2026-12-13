@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Chiya Pasal · Mini Arcade</title>
+<link rel="stylesheet" href="../arcade.css">
+</head>
+<body data-scene="teahouse">
+<main class="game">
+  <a class="back" href="../?from=chiya-pasal">← Back to the valley</a>
+  <h1>Chiya Pasal</h1>
+  <p class="sub">Run Saili Didi's tea house on the trekking trail</p>
+  <div class="hud"><div><span>Best</span><b id="best">0</b></div></div>
+  <div class="frame"><canvas id="c" width="880" height="560"></canvas></div>
+  <p class="hint">Tap a stove to cook, tap the dish when it's ready, then tap the guest. Number keys tap stoves. Progress saves on this device.</p>
+</main>
+<script src="../ambience.js"></script>
+<script>
+(() => {
+const GAME_ID = "chiya-pasal";
+const cv = document.getElementById("c"), g = cv.getContext("2d"), W = 880, H = 560, TAU = Math.PI * 2, SERIF = "Cinzel, Georgia, serif";
+const DPR = Math.min(2, devicePixelRatio || 1); cv.width = W * DPR; cv.height = H * DPR; g.scale(DPR, DPR);
+const $ = id => document.getElementById(id), BEST = "arcade-best-" + GAME_ID; $("best").textContent = localStorage.getItem(BEST) || 0;
+const circ = (x, y, r, c) => { g.beginPath(); g.arc(x, y, Math.max(0, r), 0, TAU); g.fillStyle = c; g.fill(); };
+const ell = (x, y, rx, ry, c, rot = 0) => { g.beginPath(); g.ellipse(x, y, Math.abs(rx), Math.abs(ry), rot, 0, TAU); g.fillStyle = c; g.fill(); };
+const rect = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+const poly = (p, c) => { g.beginPath(); p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fillStyle = c; g.fill(); };
+const line = (x1, y1, x2, y2, c, w = 1) => { g.strokeStyle = c; g.lineWidth = w; g.lineCap = "round"; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); };
+const lin = (x1, y1, x2, y2, s) => { const r = g.createLinearGradient(x1, y1, x2, y2); s.forEach(([o, c]) => r.addColorStop(o, c)); return r; };
+const rad = (x, y, r0, r1, s) => { const r = g.createRadialGradient(x, y, r0, x, y, r1); s.forEach(([o, c]) => r.addColorStop(o, c)); return r; };
+const glow = (x, y, r, c, a = 1) => { g.save(); g.globalCompositeOperation = "lighter"; g.globalAlpha = Math.max(0, Math.min(1, a)); g.fillStyle = rad(x, y, 0, r, [[0, c], [1, "rgba(0,0,0,0)"]]); g.fillRect(x - r, y - r, r * 2, r * 2); g.restore(); };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+let ac = null; const au = () => { if (!ac) try { ac = new AudioContext(); } catch (e) {} };
+function tone(f, d = .2, type = "sine", v = .05, delay = 0) { if (!ac) return; const t0 = ac.currentTime + delay, o = ac.createOscillator(), gn = ac.createGain(); o.type = type; o.frequency.value = f; gn.gain.setValueAtTime(0, t0); gn.gain.linearRampToValueAtTime(v, t0 + .01); gn.gain.exponentialRampToValueAtTime(.0001, t0 + d); o.connect(gn).connect(ac.destination); o.start(t0); o.stop(t0 + d + .05); }
+let pops = []; const pop = (x, y, s, c = "#fff", t = 1.2) => pops.push({ x, y, s, c, t });
+function drawPops(dt) { pops.forEach(p => { p.t -= dt; p.y -= 26 * dt; g.globalAlpha = clamp(p.t * 2, 0, 1); g.font = `900 19px ${SERIF}`; g.textAlign = "center"; g.textBaseline = "alphabetic"; g.strokeStyle = "rgba(0,0,0,.65)"; g.lineWidth = 4; g.strokeText(p.s, p.x, p.y); g.fillStyle = p.c; g.fillText(p.s, p.x, p.y); g.globalAlpha = 1; }); pops = pops.filter(p => p.t > 0); }
+function overlay(title, lines, prompt, tint = "rgba(15,6,4,.72)") { g.fillStyle = tint; g.fillRect(0, 0, W, H); g.textAlign = "center"; g.textBaseline = "alphabetic"; g.fillStyle = "#f3c969"; g.font = `900 44px ${SERIF}`; g.fillText(title, W / 2, 200); g.fillStyle = "#f5e8cc"; g.font = `500 20px Georgia, serif`; lines.forEach((l, i) => g.fillText(l, W / 2, 250 + i * 30)); g.fillStyle = "#fff"; g.font = `700 16px ${SERIF}`; g.fillText(prompt, W / 2, 350); }
+function saveBest(s) { const b = +localStorage.getItem(BEST) || 0; if (s > b) { localStorage.setItem(BEST, s); $("best").textContent = s; } }
+function hudSet(k, v) { const e = $(k); if (e) e.textContent = v; }
+function bar(x, y, w, h, f, c, label) { rect(x, y, w, h, "rgba(0,0,0,.5)"); rect(x, y, w * clamp(f, 0, 1), h, c); g.strokeStyle = "rgba(255,255,255,.35)"; g.lineWidth = 1; g.strokeRect(x + .5, y + .5, w - 1, h - 1); if (label) { g.fillStyle = "#fff"; g.font = `700 11px ${SERIF}`; g.textAlign = "left"; g.fillText(label, x, y - 5); } }
+const toXY = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height]; };
+function run(update, draw) { let last = performance.now(); const f = now => { const dt = clamp((now - last) / 1000, 0, .05); last = now; update(dt); draw(dt); requestAnimationFrame(f); }; requestAnimationFrame(f); }
+
+// ---- game kit for the bigger games: buttons, saves, particles, music
+const rr = (x, y, w, h, r, fill, stroke, lw = 3) => { g.beginPath(); g.roundRect(x, y, w, h, r); if (fill) { g.fillStyle = fill; g.fill(); } if (stroke) { g.strokeStyle = stroke; g.lineWidth = lw; g.stroke(); } };
+const txt = (s, x, y, size = 18, c = "#fff", align = "center", weight = 900, stroke = "rgba(0,0,0,.55)") => { g.font = `${weight} ${size}px ${SERIF}`; g.textAlign = align; g.textBaseline = "middle"; if (stroke) { g.strokeStyle = stroke; g.lineWidth = Math.max(3, size / 5); g.lineJoin = "round"; g.strokeText(s, x, y); } g.fillStyle = c; g.fillText(s, x, y); };
+const ease = { out: t => 1 - Math.pow(1 - t, 3), back: t => 1 + 2.7 * Math.pow(t - 1, 3) + 1.7 * Math.pow(t - 1, 2), inOut: t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2 };
+let BTN = [], BTN_NEXT = [], pressed = null, PTR = { x: 0, y: 0, down: false };
+function button(x, y, w, h, label, on, o = {}) { const hot = PTR.x > x && PTR.x < x + w && PTR.y > y && PTR.y < y + h, dn = pressed && pressed.label === label && pressed.x === x && pressed.y === y && hot;
+  const c = o.color || "#f59e0b", dark = o.dark || "#9a3412", off = o.disabled; const py = dn ? 4 : 0;
+  rr(x, y + 6, w, h, 14, off ? "#555" : dark); rr(x, y + py, w, h, 14, off ? "#888" : c, "rgba(0,0,0,.35)", 2); rr(x + 5, y + py + 4, w - 10, h * .38, 9, "rgba(255,255,255,.25)");
+  if (hot && !off && !dn) rr(x - 2, y - 2, w + 4, h + 4, 16, null, "#fff", 2);
+  txt(label, x + w / 2, y + h / 2 + py + 1, o.size || 20, o.text || "#fff"); if (o.sub) txt(o.sub, x + w / 2, y + h - 10 + py, 11, "#fff7e0", "center", 700);
+  if (!off) BTN_NEXT.push({ x, y, w, h, label, on }); }
+function iconCoin(x, y, r = 10) { circ(x, y, r, "#b45309"); circ(x, y - 1, r * .86, "#facc15"); circ(x, y - 1, r * .5, "#fde68a"); rect(x - r * .18, y - r * .55, r * .36, r * 1.1, "#d97706"); }
+function iconStar(x, y, r, on = true) { g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr2 = i % 2 ? r * .45 : r; g.lineTo(x + Math.cos(a) * rr2, y + Math.sin(a) * rr2); } g.closePath(); g.fillStyle = on ? "#facc15" : "rgba(0,0,0,.35)"; g.fill(); g.strokeStyle = on ? "#b45309" : "rgba(255,255,255,.3)"; g.lineWidth = 2.5; g.stroke(); }
+function panel(x, y, w, h, title) { rr(x + 6, y + 10, w, h, 22, "rgba(0,0,0,.35)"); rr(x, y, w, h, 22, "#fff7e6", "#7c2d12", 5); rr(x + 10, y + 10, w - 20, h - 20, 16, null, "#f59e0b", 2); if (title) { rr(x + w / 2 - 150, y - 26, 300, 52, 16, "#b91c1c", "#7c2d12", 4); txt(title, x + w / 2, y, 24, "#fde68a"); } }
+// saves
+const SAVE_KEY = "arcade-save-" + GAME_ID;
+function loadSave(def) { try { return Object.assign(def, JSON.parse(localStorage.getItem(SAVE_KEY) || "{}")); } catch (e) { return def; } }
+function store() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) {} }
+// particles and shake
+let parts = [], shakeT = 0;
+function burst(x, y, n, c, sp = 200, o = {}) { for (let i = 0; i < n; i++) { const a = Math.random() * TAU, v = sp * (.3 + Math.random() * .7); parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - (o.up || 0), t: o.t || (.5 + Math.random() * .5), r: o.r || (2 + Math.random() * 4), c: Array.isArray(c) ? c[i % c.length] : c, g: o.g ?? 400, sq: o.sq }); } }
+function drawParts(dt) { parts.forEach(p => { p.t -= dt; p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; g.globalAlpha = clamp(p.t * 2, 0, 1); if (p.sq) { g.save(); g.translate(p.x, p.y); g.rotate(p.t * 9); rect(-p.r, -p.r / 2, p.r * 2, p.r, p.c); g.restore(); } else circ(p.x, p.y, p.r, p.c); }); g.globalAlpha = 1; parts = parts.filter(p => p.t > 0); }
+const shake = s => shakeT = Math.max(shakeT, s);
+// little music loop (pentatonic, can be muted)
+let musicOn = localStorage.getItem("arcade-music") !== "0", musicT = 0, musicStep = 0;
+function music(dt, notes, bpm = 100) { if (!musicOn || !ac) return; musicT -= dt; if (musicT > 0) return; musicT = 60 / bpm / 2; const n = notes[musicStep % notes.length]; if (n) tone(n, .28, "triangle", .018); if (musicStep % 4 === 0) tone(notes[0] / 2, .4, "sine", .025); musicStep++; }
+function musicBtn(x, y) { button(x, y, 44, 40, musicOn ? "♪" : "–", () => { musicOn = !musicOn; localStorage.setItem("arcade-music", musicOn ? "1" : "0"); }, { color: "#0ea5e9", dark: "#075985", size: 18 }); }
+// pointer plumbing: games define onDown/onMove/onUp(x, y) if they need raw input
+function hookPointer(onDown, onMove, onUp) {
+  cv.addEventListener("pointerdown", e => { au(); const [x, y] = toXY(e); PTR.x = x; PTR.y = y; PTR.down = true; pressed = BTN.slice().reverse().find(b => x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h) || null; if (pressed) { tone(660, .05, "square", .03); return; } onDown && onDown(x, y, e); });
+  cv.addEventListener("pointermove", e => { const [x, y] = toXY(e); PTR.x = x; PTR.y = y; onMove && onMove(x, y, e); });
+  const up = e => { const [x, y] = toXY(e); PTR.down = false; if (pressed) { const b = pressed; pressed = null; if (x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h) b.on(); return; } onUp && onUp(x, y, e); };
+  cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", () => { PTR.down = false; pressed = null; });
+}
+function runKit(update, draw) { run(dt => { update(dt); }, dt => { BTN_NEXT = []; g.save(); if (shakeT > 0) { shakeT -= dt; g.translate((Math.random() - .5) * shakeT * 30, (Math.random() - .5) * shakeT * 30); } draw(dt); g.restore(); BTN = BTN_NEXT; }); }
+
+// CHIYA PASAL: run a tea house on the trekking trail. Days, upgrades and saves.
+const S = loadSave({ coins: 0, stars: [], up: { stove: 0, tray: 0, decor: 0, tables: 0, kettle: 0, helper: 0 }, earned: 0 });
+const DAYS = 12;
+const ITEMS = {
+  chiya: { name: "Chiya", price: 12, time: 3, day: 1 },
+  momo: { name: "Momo", price: 25, time: 5, day: 2 },
+  dalbhat: { name: "Dal Bhat", price: 40, time: 7, day: 4 },
+  thukpa: { name: "Thukpa", price: 32, time: 6, day: 6 },
+  selroti: { name: "Sel Roti", price: 18, time: 4, day: 9 },
+};
+const UPS = [
+  { k: "stove", name: "Brass Stove", desc: "Everything cooks faster", cost: [120, 300, 650] },
+  { k: "tray", name: "Bigger Tray", desc: "Carry more dishes at once", cost: [100, 260] },
+  { k: "decor", name: "Cosy Decor", desc: "Guests wait longer happily", cost: [80, 220, 480] },
+  { k: "tables", name: "More Tables", desc: "Seat more trekkers", cost: [150, 380] },
+  { k: "kettle", name: "Second Kettle", desc: "Brew two chiya at once", cost: [200] },
+  { k: "helper", name: "Hire Kancha", desc: "He serves chiya for you", cost: [520] },
+];
+const KINDS = [
+  { k: "trekker", p: 1, tip: 1 }, { k: "porter", p: 1.35, tip: .7 }, { k: "monk", p: 1.2, tip: 1.2, only: "chiya" }, { k: "tourist", p: .8, tip: 1.6 },
+];
+let scene = "title", day = 1, T = 0, dayT, stations, tray, guests, coinsDay, hearts, combo, spawnT, helperT, flying, result, shopMsg = "";
+const goal = d => 70 + d * 45;
+const tables = () => 3 + S.up.tables;
+const TX = i => { const n = tables(); return 110 + i * (660 / (n - 1 || 1)); };
+function startDay(d) { day = d; dayT = 80; tray = []; guests = []; coinsDay = 0; hearts = 3; combo = 0; spawnT = 1; helperT = 4; flying = [];
+  stations = []; const avail = Object.keys(ITEMS).filter(k => ITEMS[k].day <= d);
+  const list = [...avail]; if (S.up.kettle) list.splice(1, 0, "chiya");
+  const w = Math.min(130, 700 / list.length); list.forEach((k, i) => stations.push({ item: k, x: 40 + i * (w + 10), y: 438, w, state: "idle", t: 0 }));
+  scene = "play"; }
+const cookTime = k => ITEMS[k].time * (1 - .17 * S.up.stove);
+function spawn() { const free = [...Array(tables()).keys()].filter(i => !guests.some(g => g.table === i)); if (!free.length) return;
+  const kinds = KINDS.filter((k, i) => i === 0 || day >= [0, 2, 3, 5][i]); const kind = kinds[Math.random() * kinds.length | 0];
+  const avail = Object.keys(ITEMS).filter(k => ITEMS[k].day <= day); const n = kind.only ? 1 : (Math.random() < (day >= 7 ? .5 : day >= 3 ? .3 : 0) ? 2 : 1);
+  const order = Array.from({ length: n }, () => kind.only || avail[Math.random() * avail.length | 0]);
+  const maxP = (22 - day * .6) * kind.p * (1 + .15 * S.up.decor);
+  guests.push({ table: free[Math.random() * free.length | 0], x: 900, state: "walk", order, got: order.map(() => 0), p: maxP, maxP, kind, look: Math.random() * 6 | 0, eat: 0, mood: 0 }); }
+function deliver(gst) { if (gst.state !== "wait") return; let any = false;
+  gst.order.forEach((k, i) => { if (gst.got[i]) return; const j = tray.indexOf(k); if (j >= 0) { tray.splice(j, 1); gst.got[i] = 1; any = true; flying.push({ k, x: 120, y: 400, tx: TX(gst.table), ty: 250, t: 0 }); } });
+  if (!any) { tone(180, .12, "square", .03); return; } tone(784, .08, "triangle", .04);
+  if (gst.got.every(Boolean)) { const base = gst.order.reduce((s, k) => s + ITEMS[k].price, 0), f = gst.p / gst.maxP; combo++; const tip = Math.round(base * f * .6 * gst.kind.tip * (1 + Math.min(combo, 10) * .1));
+    coinsDay += base + tip; gst.state = "eat"; gst.eat = 2.6; burst(TX(gst.table), 210, 14, ["#facc15", "#fde68a"], 180, { up: 120 }); pop(TX(gst.table), 180, `+${base + tip}${combo > 2 ? "  combo ×" + combo : ""}`, "#fde047"); [659, 784, 988].forEach((n, k) => tone(n, .15, "triangle", .04, k * .06)); } }
+function endDay() { const g0 = goal(day), st = coinsDay >= g0 * 1.8 ? 3 : coinsDay >= g0 * 1.4 ? 2 : coinsDay >= g0 ? 1 : 0;
+  if (st) { S.coins += coinsDay; S.earned += coinsDay; S.stars[day - 1] = Math.max(S.stars[day - 1] || 0, st); } else S.coins += Math.floor(coinsDay / 2);
+  store(); saveBest(S.earned); result = { st, coins: coinsDay, failed: !st }; scene = "result"; if (st) [523, 659, 784, 1046].forEach((n, k) => tone(n, .3, "triangle", .05, k * .1)); else tone(160, .5, "sawtooth", .04); }
+function update(dt) { T += dt; music(dt, [392, 0, 440, 523, 0, 587, 523, 440, 392, 0, 330, 392, 0, 440, 392, 0], 96);
+  if (scene !== "play") return; dayT -= dt;
+  spawnT -= dt; if (spawnT < 0 && dayT > 6) { spawn(); spawnT = Math.max(2.2, 5.6 - day * .26) * (.7 + Math.random() * .6); }
+  stations.forEach(s => { if (s.state === "cook") { s.t += dt; if (s.t >= cookTime(s.item)) { s.state = "ready"; s.t = 0; tone(1046, .1, "sine", .04); } } else if (s.state === "ready") { s.t += dt; if (s.t > 12) { s.state = "burnt"; tone(140, .3, "sawtooth", .03); } } });
+  guests.forEach(gs => { if (gs.state === "walk") { gs.x += (TX(gs.table) - gs.x) * Math.min(1, dt * 3); if (Math.abs(gs.x - TX(gs.table)) < 4) gs.state = "wait"; }
+    else if (gs.state === "wait") { gs.p -= dt; if (gs.p <= 0) { gs.state = "leave"; gs.mood = 1; hearts--; combo = 0; pop(TX(gs.table), 190, "LEFT ANGRY", "#fca5a5"); tone(120, .4, "sawtooth", .04); shake(.3); } }
+    else if (gs.state === "eat") { gs.eat -= dt; if (gs.eat <= 0) gs.state = "leave"; }
+    else if (gs.state === "leave") gs.x += 260 * dt; });
+  guests = guests.filter(g => g.x < 960 || g.state !== "leave");
+  if (S.up.helper) { helperT -= dt; if (helperT < 0) { helperT = 5; const gs = guests.find(g => g.state === "wait" && g.order.some((k, i) => k === "chiya" && !g.got[i])), st = stations.find(s => s.item === "chiya" && s.state === "ready");
+    if (gs && st) { st.state = "idle"; const i = gs.order.findIndex((k, i) => k === "chiya" && !gs.got[i]); tray.push("chiya"); deliver(gs); pop(TX(gs.table), 150, "KANCHA HELPED!", "#93c5fd"); } } }
+  flying.forEach(f => f.t += dt * 3); flying = flying.filter(f => f.t < 1);
+  if (dayT <= 0 && !guests.some(g => g.state === "wait" || g.state === "walk") || hearts <= 0 || dayT < -10) endDay(); }
+function tap(x, y) { if (scene !== "play") return;
+  for (const s of stations) if (x > s.x && x < s.x + s.w && y > s.y && y < s.y + 100) {
+    if (s.state === "idle") { s.state = "cook"; s.t = 0; tone(330, .08, "square", .03); burst(s.x + s.w / 2, s.y + 30, 6, "#fff", 60, { g: -60 }); }
+    else if (s.state === "ready") { if (tray.length >= 2 + S.up.tray) { pop(400, 400, "TRAY FULL", "#fca5a5"); tone(180, .1, "square", .03); return; } tray.push(s.item); s.state = "idle"; tone(587, .08, "triangle", .04); }
+    else if (s.state === "burnt") { s.state = "idle"; pop(s.x + s.w / 2, s.y, "CLEANED", "#ddd"); }
+    return; }
+  if (x > 790 && y > 440 && y < 540) { if (tray.length) { tray = []; pop(830, 430, "TRASHED", "#ddd"); tone(200, .1, "square", .03); } return; }
+  for (const gs of guests) { const gx = gs.state === "wait" ? TX(gs.table) : gs.x; if (Math.abs(x - gx) < 60 && y > 120 && y < 330) { deliver(gs); return; } } }
+// ---------------- drawing
+function dish(k, x, y, s = 1) { g.save(); g.translate(x, y); g.scale(s, s);
+  if (k === "chiya") { poly([[-9, -12], [9, -12], [7, 12], [-7, 12]], "rgba(255,255,255,.7)"); poly([[-8, -6], [8, -6], [6.6, 11], [-6.6, 11]], "#b45309"); rect(-8, -7, 16, 3, "#e5c8a0"); }
+  else if (k === "momo") { ell(0, 8, 20, 6, "#e5e7eb"); for (const [mx, my] of [[-9, 2], [9, 2], [0, -4]]) { circ(mx, my, 8, "#fdf4e3"); line(mx - 3, my - 6, mx + 3, my - 6, "#d6c3a0", 2); } }
+  else if (k === "dalbhat") { ell(0, 6, 22, 8, "#c0c4c8"); ell(0, 4, 19, 6, "#e5e7eb"); ell(-6, 1, 9, 6, "#fff"); circ(9, 2, 6, "#eab308"); circ(9, 2, 4, "#ca8a04"); circ(0, 8, 3, "#16a34a"); }
+  else if (k === "thukpa") { ell(0, 4, 18, 12, "#9a3412"); ell(0, -2, 16, 6, "#fbbf24"); for (let i = -2; i <= 2; i++) line(i * 5, -4, i * 5 + 3, 0, "#fde68a", 2); circ(-6, -3, 2, "#16a34a"); }
+  else if (k === "selroti") { g.strokeStyle = "#b45309"; g.lineWidth = 7; g.beginPath(); g.arc(0, 0, 11, 0, TAU); g.stroke(); g.strokeStyle = "#d97706"; g.lineWidth = 3; g.stroke(); }
+  g.restore(); }
+function guestDraw(gs) { const x = gs.state === "wait" || gs.state === "eat" ? TX(gs.table) : gs.x, y = 250, f = gs.p / gs.maxP, k = gs.kind.k, bob = gs.state === "walk" || gs.state === "leave" ? Math.abs(Math.sin(T * 10)) * 4 : 0;
+  const body = { trekker: ["#2563eb", "#dc2626", "#16a34a", "#9333ea", "#ea580c", "#0d9488"][gs.look], porter: "#78350f", monk: "#9f1239", tourist: "#f472b6" }[k];
+  g.save(); g.translate(x, y - bob);
+  if (k === "trekker") rr(-22, -48, 18, 40, 6, "#475569"); if (k === "porter") { poly([[-30, -70], [-6, -70], [-10, -20], [-26, -20]], "#a16207"); for (let i = 0; i < 4; i++) line(-29 + i, -60 + i * 10, -7 - i, -60 + i * 10, "#78350f", 2); }
+  rr(-18, -40, 36, 44, 14, body); circ(0, -58, 22, "#e0aa80");
+  if (k === "monk") ell(0, -70, 20, 10, "#c58a5a"); else if (k === "porter") { rr(-16, -84, 32, 14, 4, "#dc2626"); rect(-16, -76, 32, 3, "#111"); } else if (k === "tourist") { ell(0, -74, 34, 7, "#fde68a"); rr(-16, -92, 32, 20, 10, "#fde68a"); } else { ell(0, -72, 23, 12, ["#facc15", "#111", "#7c2d12"][gs.look % 3]); }
+  const mood = gs.state === "eat" ? 2 : gs.mood ? -1 : f > .5 ? 1 : f > .25 ? 0 : -1;
+  circ(-8, -60, 3, "#111"); circ(8, -60, 3, "#111");
+  g.strokeStyle = "#111"; g.lineWidth = 2.5; g.beginPath(); if (mood > 0) g.arc(0, -52, 7, .2, Math.PI - .2); else if (mood === 0) { g.moveTo(-6, -48); g.lineTo(6, -48); } else g.arc(0, -42, 7, Math.PI + .3, -.3); g.stroke();
+  if (mood < 0) { line(-12, -68, -4, -65, "#111", 2.5); line(12, -68, 4, -65, "#111", 2.5); }
+  if (gs.state === "eat") { circ(-18, -30, 6, "#e0aa80"); dish(gs.order[0], -22, -38, .6); }
+  g.restore();
+  if (gs.state === "wait") { const n = gs.order.length, bw = 30 + n * 44; rr(x - bw / 2, 118, bw, 52, 14, "#fff", "#1f2937", 2.5); poly([[x - 8, 168], [x + 8, 168], [x, 180]], "#fff");
+    gs.order.forEach((k, i) => { const ix = x - bw / 2 + 36 + i * 44; dish(k, ix, 142, .9); if (gs.got[i]) { circ(ix + 14, 130, 9, "#16a34a"); line(ix + 10, 130, ix + 13, 134, "#fff", 2.5); line(ix + 13, 134, ix + 19, 126, "#fff", 2.5); } });
+    bar(x - 34, 186, 68, 7, f, f > .5 ? "#22c55e" : f > .25 ? "#facc15" : "#ef4444"); } }
+function room() { g.fillStyle = lin(0, 0, 0, H, [[0, "#6b3a1e"], [.6, "#4a2512"], [1, "#2a1206"]]); g.fillRect(0, 0, W, H);
+  for (let x = 0; x < W; x += 44) rect(x, 0, 3, 330, "rgba(0,0,0,.15)");
+  // window with the Himalaya
+  rr(300, 34, 280, 120, 6, "#3a1a0a"); g.save(); g.beginPath(); g.rect(310, 44, 260, 100); g.clip(); g.fillStyle = lin(0, 44, 0, 144, [[0, "#60a5fa"], [1, "#dbeafe"]]); g.fillRect(310, 44, 260, 100);
+  poly([[310, 144], [360, 80], [400, 110], [450, 58], [500, 104], [540, 84], [570, 120], [570, 144]], "#e2e8f0"); poly([[430, 80], [450, 58], [470, 80], [458, 76], [444, 84]], "#fff"); poly([[310, 144], [350, 120], [420, 134], [500, 118], [570, 136], [570, 144]], "#4d7c0f"); g.restore();
+  rect(438, 44, 4, 100, "#3a1a0a"); rect(310, 92, 260, 4, "#3a1a0a");
+  for (let i = 0; i < 18; i++) { const x = 20 + i * 48, y = 18 + Math.sin(i / 17 * Math.PI) * 14, sw = Math.sin(T * 2 + i) * 2; poly([[x, y], [x + 30, y], [x + 30 + sw, y + 22], [x + sw, y + 22]], ["#2563eb", "#f8fafc", "#dc2626", "#16a34a", "#facc15"][i % 5]); }
+  // sign, shelves
+  rr(40, 50, 200, 70, 10, "#fef3c7", "#7c2d12", 4); txt("CHIYA PASAL", 140, 74, 22, "#b91c1c", "center", 900, null); txt(`Day ${day}  ·  Namaste!`, 140, 100, 12, "#7c2d12", "center", 700, null);
+  rect(640, 70, 200, 8, "#2a1206"); for (let i = 0; i < 5; i++) { ell(660 + i * 40, 58, 12, 12, ["#b45309", "#a16207", "#78716c", "#b45309", "#92400e"][i]); }
+  if (S.up.decor) { for (let i = 0; i < S.up.decor; i++) { const x = 620 + i * 70; rr(x, 100, 40, 50, 4, "#7c2d12"); circ(x + 20, 125, 14, ["#f472b6", "#fb923c", "#a78bfa"][i]); } }
+  // floor + tables
+  g.fillStyle = lin(0, 300, 0, 420, [[0, "#8b5a2b"], [1, "#6b4420"]]); g.fillRect(0, 300, W, 120); for (let x = -40; x < W; x += 80) line(x, 300, x - 40, 420, "rgba(0,0,0,.15)", 2);
+  for (let i = 0; i < tables(); i++) { const x = TX(i); rr(x - 52, 268, 104, 16, 6, "#a16207", "#5b2c0b", 2); rect(x - 44, 284, 8, 40, "#5b2c0b"); rect(x + 36, 284, 8, 40, "#5b2c0b"); }
+  // counter
+  g.fillStyle = lin(0, 420, 0, H, [[0, "#7c2d12"], [1, "#451a03"]]); g.fillRect(0, 420, W, 140); rect(0, 420, W, 10, "#a16207"); }
+function stationDraw(s) { const cx = s.x + s.w / 2; rr(s.x, s.y + 6, s.w, 96, 12, "rgba(0,0,0,.3)"); rr(s.x, s.y, s.w, 96, 12, s.state === "ready" ? "#fde68a" : "#e7d3b0", "#451a03", 3);
+  circ(cx, s.y + 78, 18, "#1f2937"); if (s.state === "cook") for (let k = 0; k < 4; k++) flame(cx - 12 + k * 8, s.y + 80, 10, T, k);
+  if (s.item === "chiya") { ell(cx, s.y + 52, 24, 18, "#a16207"); rr(cx - 18, s.y + 30, 36, 8, 4, "#78350f"); line(cx + 22, s.y + 48, cx + 36, s.y + 36, "#a16207", 5); }
+  else { ell(cx, s.y + 54, 28, 16, s.item === "momo" ? "#9ca3af" : "#78716c"); rr(cx - 28, s.y + 34, 56, 18, 6, s.item === "momo" ? "#d1d5db" : "#57534e"); }
+  if (s.state === "cook") { const f = s.t / cookTime(s.item); bar(s.x + 10, s.y + 10, s.w - 20, 9, f, "#38bdf8"); if (Math.random() < .2) burst(cx, s.y + 28, 1, "rgba(255,255,255,.7)", 20, { g: -40, r: 6, t: 1 }); }
+  if (s.state === "ready") { dish(s.item, cx, s.y + 18, 1.1); glow(cx, s.y + 20, 50, "rgba(253,224,71,.6)", .6 + Math.sin(T * 8) * .3); if (s.t > 8) txt("!", s.x + s.w - 14, s.y + 16, 20, "#ef4444"); }
+  if (s.state === "burnt") { ell(cx, s.y + 22, 18, 8, "#111"); txt("BURNT", cx, s.y + 18, 12, "#fca5a5"); for (let k = 0; k < 2; k++) circ(cx + Math.sin(T * 3 + k) * 8, s.y + 4 - ((T * 30 + k * 15) % 30), 6, "rgba(60,60,60,.5)"); }
+  if (s.state === "idle") txt(ITEMS[s.item].name.toUpperCase(), cx, s.y + 18, 12, "#451a03", "center", 900, null); }
+function draw(dt) {
+  if (scene === "play") { room(); guests.forEach(guestDraw); stations.forEach(stationDraw);
+    // tray + trash
+    rr(790, 446, 76, 90, 10, "#57534e", "#1c1917", 3); txt("🗑", 828, 486, 28, "#fff", "center", 400, null); txt("TRASH", 828, 522, 10, "#e7e5e4", "center", 700, null);
+    const cap = 2 + S.up.tray; rr(620, 368, 160, 46, 23, "#d6d3d1", "#57534e", 3); for (let i = 0; i < cap; i++) { circ(648 + i * 36, 391, 15, "rgba(0,0,0,.12)"); if (tray[i]) dish(tray[i], 648 + i * 36, 391, .8); } txt("TRAY", 700, 360, 11, "#fde68a");
+    flying.forEach(f => { const e = ease.out(f.t); dish(f.k, lerp2(f.x, f.tx, e), lerp2(f.y, f.ty, e) - Math.sin(e * Math.PI) * 80, 1); });
+    if (S.up.helper) { const hx = 40 + Math.sin(T) * 6; circ(hx, 392, 14, "#e0aa80"); rr(hx - 12, 400, 24, 20, 6, "#0ea5e9"); txt("KANCHA", hx, 374, 9, "#93c5fd"); }
+    // HUD
+    rr(260, 6, 360, 30, 15, "rgba(0,0,0,.55)"); iconCoin(282, 21, 10); txt(`${coinsDay} / ${goal(day)}`, 340, 21, 15, "#fde68a"); txt(`⏱ ${Math.max(0, Math.ceil(dayT))}s`, 450, 21, 15); for (let i = 0; i < 3; i++) txt("♥", 520 + i * 26, 21, 18, i < hearts ? "#ef4444" : "rgba(255,255,255,.25)", "center", 400);
+    if (dayT <= 0) txt("CLOSING TIME, serve the last guests", W / 2, 345, 16, "#fde68a");
+    drawParts(dt); drawPops(dt); return; }
+  // menus share a warm backdrop
+  room(); g.fillStyle = "rgba(20,8,2,.55)"; g.fillRect(0, 0, W, H);
+  if (scene === "title") { const b = 1 + Math.sin(T * 2) * .02; g.save(); g.translate(W / 2, 150); g.scale(b, b); txt("CHIYA PASAL", 0, 0, 64, "#fde68a"); g.restore(); txt("A tea house on the trekking trail", W / 2, 205, 18, "#fff7e0", "center", 600);
+    for (const [i, k] of ["chiya", "momo", "dalbhat", "thukpa", "selroti"].entries()) dish(k, W / 2 - 160 + i * 80, 255 + Math.sin(T * 3 + i) * 5, 1.5);
+    button(W / 2 - 120, 310, 240, 62, "PLAY", () => scene = "days", { color: "#16a34a", dark: "#14532d", size: 26 });
+    button(W / 2 - 120, 390, 240, 54, "UPGRADES", () => scene = "shop", { color: "#0ea5e9", dark: "#075985" });
+    iconCoin(40, 30, 12); txt(String(S.coins), 60, 30, 18, "#fde68a", "left"); musicBtn(W - 60, 10);
+    txt("Tap a stove to cook. Tap the dish when ready. Tap the guest to serve.", W / 2, 490, 13, "#e7d3b0", "center", 600); }
+  if (scene === "days") { panel(70, 60, 740, 440, "CHOOSE A DAY"); for (let d = 1; d <= DAYS; d++) { const i = d - 1, x = 110 + (i % 6) * 112, y = 110 + Math.floor(i / 6) * 170, open = d === 1 || (S.stars[d - 2] || 0) > 0, st = S.stars[i] || 0;
+      button(x, y, 92, 92, open ? String(d) : "🔒", () => startDay(d), { color: open ? "#f59e0b" : "#78716c", dark: open ? "#9a3412" : "#44403c", size: 30, disabled: !open });
+      for (let s = 0; s < 3; s++) iconStar(x + 22 + s * 24, y + 118, 10, s < st); const nu = Object.values(ITEMS).find(it => it.day === d); if (nu && d > 1) txt("NEW: " + nu.name, x + 46, y + 144, 10, "#9a3412", "center", 800, null); }
+    button(90, 430, 130, 50, "◀ BACK", () => scene = "title", { color: "#78716c", dark: "#44403c" }); button(660, 430, 130, 50, "UPGRADES", () => scene = "shop", { color: "#0ea5e9", dark: "#075985", size: 16 }); }
+  if (scene === "shop") { panel(60, 50, 760, 470, "UPGRADES"); iconCoin(110, 92, 12); txt(String(S.coins), 130, 92, 20, "#9a3412", "left", 900, null);
+    UPS.forEach((u, i) => { const x = 90 + (i % 2) * 360, y = 120 + Math.floor(i / 2) * 110, lv = S.up[u.k], max = lv >= u.cost.length, c = u.cost[lv];
+      rr(x, y, 340, 96, 14, "#fde7c7", "#c2410c", 2); txt(u.name, x + 16, y + 24, 18, "#7c2d12", "left", 900, null); txt(u.desc, x + 16, y + 50, 12, "#9a3412", "left", 600, null);
+      for (let k = 0; k < u.cost.length; k++) rr(x + 16 + k * 22, y + 68, 16, 12, 3, k < lv ? "#16a34a" : "rgba(0,0,0,.15)");
+      button(x + 210, y + 30, 116, 48, max ? "MAX" : String(c), () => { if (S.coins >= c) { S.coins -= c; S.up[u.k]++; store(); burst(x + 268, y + 54, 20, ["#facc15", "#fff"], 200); [523, 784].forEach((n, k) => tone(n, .2, "triangle", .05, k * .08)); } else { shopMsg = "Not enough coins yet!"; setTimeout(() => shopMsg = "", 1500); tone(160, .2, "square", .03); } }, { disabled: max, color: S.coins >= c ? "#16a34a" : "#a8a29e", dark: S.coins >= c ? "#14532d" : "#57534e", size: 18 }); });
+    if (shopMsg) txt(shopMsg, W / 2, 470, 16, "#b91c1c", "center", 900, null);
+    button(90, 456, 130, 46, "◀ BACK", () => scene = "title", { color: "#78716c", dark: "#44403c", size: 16 }); button(660, 456, 130, 46, "PLAY ▶", () => scene = "days", { color: "#16a34a", dark: "#14532d", size: 16 }); }
+  if (scene === "result") { panel(190, 90, 500, 380, result.failed ? "NOT ENOUGH..." : `DAY ${day} DONE!`);
+    for (let s = 0; s < 3; s++) { const on = s < result.st; iconStar(350 + s * 90, 170 - (s === 1 ? 14 : 0), 34, on); }
+    txt(`Earned ${result.coins}  (goal ${goal(day)})`, W / 2, 250, 20, "#7c2d12", "center", 900, null); txt(result.failed ? "Half the takings kept. Try again!" : "Coins added to your purse", W / 2, 280, 14, "#9a3412", "center", 600, null);
+    button(220, 390, 130, 54, "DAYS", () => scene = "days", { color: "#78716c", dark: "#44403c" }); button(375, 390, 130, 54, "RETRY", () => startDay(day), { color: "#f59e0b", dark: "#9a3412" });
+    button(530, 390, 130, 54, result.failed || day === DAYS ? "SHOP" : "NEXT ▶", () => result.failed || day === DAYS ? scene = "shop" : startDay(day + 1), { color: "#16a34a", dark: "#14532d" });
+    txt("Spend coins on upgrades to earn more each day.", W / 2, 330, 13, "#9a3412", "center", 600, null); }
+  drawParts(dt); drawPops(dt); }
+const lerp2 = (a, b, t) => a + (b - a) * t;
+function flame(x, y, s, t, k) { const f = Math.sin(t * 13 + k * 7) * s * .25; poly([[x - s * .35, y], [x + s * .35, y], [x + f, y - s * 1.3]], "#ff8a1f"); poly([[x - s * .18, y], [x + s * .18, y], [x + f * .6, y - s * .75]], "#ffe59a"); }
+hookPointer((x, y) => tap(x, y));
+addEventListener("keydown", e => { au(); if (e.key === " ") { e.preventDefault(); if (scene === "title") scene = "days"; } const n = +e.key; if (scene === "play" && n >= 1 && n <= stations.length) { const s = stations[n - 1]; tap(s.x + 5, s.y + 5); } });
+runKit(update, draw);
+
+})();
+</script>
+</body>
+</html>

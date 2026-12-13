@@ -215,6 +215,49 @@ const S = {
       if (Math.random() < .02) P.push({ x: Math.random() < .5 ? -10 : W + 10, y: H * (.15 + Math.random() * .3), a: 0, k: "bird", v: 0 });
     },
   },
+
+  teahouse: {
+    base() {
+      g.fillStyle = lin(0, 0, 0, H, [[0, "#7dd3fc"], [.6, "#e0f2fe"], [1, "#d6c3a0"]]); g.fillRect(0, 0, W, H);
+      seed = 21; for (const [c, base, amp] of [["#cbd5e1", .45, .3], ["#94a3b8", .55, .22]]) { const pts = []; for (let x = 0; x <= W + 60; x += 60) pts.push([x, H * base - Math.abs(Math.sin(x / 260 + base * 8)) * H * amp - rnd() * 20]); g.beginPath(); g.moveTo(0, H); pts.forEach(p => g.lineTo(...p)); g.lineTo(W, H); g.fillStyle = c; g.fill(); pts.forEach(p => { if (p[1] < H * (base - amp * .5)) poly([[p[0] - 34, p[1] + 30], [p[0], p[1]], [p[0] + 34, p[1] + 30], [p[0] + 10, p[1] + 22], [p[0] - 8, p[1] + 34]], "#f8fafc"); }); }
+      g.fillStyle = "#65a30d"; g.beginPath(); g.moveTo(0, H); for (let x = 0; x <= W; x += 40) g.lineTo(x, H * .72 - Math.sin(x / 200) * 30); g.lineTo(W, H); g.fill();
+      [[W * .08, 1], [W * .92, -1]].forEach(([x]) => { if (W < 1100) return; const y = H * .78; rect(x - 90, y - 120, 180, 120, "#f5f0e1"); rect(x - 92, y - 130, 184, 14, "#15803d"); for (let i = 0; i < 3; i++) { rect(x - 70 + i * 52, y - 100, 34, 30, "#1d4ed8"); rect(x - 66 + i * 52, y - 96, 26, 22, "#fde68a"); } rect(x - 16, y - 50, 32, 50, "#7c2d12"); });
+    },
+    anim(t) { if (Math.random() < .25) P.push({ x: W * (Math.random() < .5 ? .1 : .9), y: H * .62, a: 0, k: "smoke" }); for (let i = 0; i < 2; i++) { const x0 = i ? W * .9 : W * .1; for (let k = 0; k < 8; k++) { const x = x0 - 90 + k * 24, y = H * .6 + Math.sin(k / 7 * Math.PI) * 10, sw = Math.sin(t * 3 + k) * 3; poly([[x, y], [x + 16, y], [x + 16 + sw, y + 18], [x + sw, y + 18]], ["#2563eb", "#f8fafc", "#dc2626", "#16a34a", "#facc15"][k % 5]); } } },
+  },
+  pottery: {
+    base() {
+      g.fillStyle = lin(0, 0, 0, H, [[0, "#fbbf77"], [.6, "#fde7c7"], [1, "#b45309"]]); g.fillRect(0, 0, W, H);
+      rect(0, H * .8, W, H * .2, "#a16207"); for (let x = 0; x < W; x += 60) line(x, H * .8, x - 30, H, "rgba(80,40,10,.2)", 2);
+      seed = 31; for (let r = 0; r < 3; r++) for (let x = 20; x < W; x += 54) { if (Math.abs(x - W / 2) < 480) continue; const y = H * (.6 + r * .08), s = 14 + rnd() * 8; ell(x, y, s, s * 1.1, ["#c2410c", "#b45309", "#9a3412"][(r + x) % 3]); ell(x, y - s * 1.05, s * .5, s * .2, "#451a03"); }
+      [[W * .1], [W * .9]].forEach(([x]) => { if (W < 1100) return; const y = H * .5; g.fillStyle = "#9a3412"; g.beginPath(); g.arc(x, y, 90, Math.PI, 0); g.fill(); rect(x - 26, y - 40, 52, 40, "#1a0a04"); });
+    },
+    anim(t) { for (const x of [W * .1, W * .9]) { if (W < 1100) continue; glow(x, H * .5 - 20, 70, "rgba(255,120,30,.6)", .6 + Math.sin(t * 6) * .15); flame(x, H * .5, 24, t, x); } if (Math.random() < .3) P.push({ x: W * (Math.random() < .5 ? .1 : .9), y: H * .4, a: 0, k: "smoke" }); },
+  },
+  loom: {
+    base() {
+      g.fillStyle = lin(0, 0, 0, H, [[0, "#2a1206"], [1, "#4a2512"]]); g.fillRect(0, 0, W, H);
+      const C = ["#b91c1c", "#111827", "#f8fafc", "#f59e0b"]; for (const x0 of [0, W - 300]) { if (W < 1100) break; for (let r = 0; r < H / 24; r++) for (let c = 0; c < 300 / 24; c++) { const d = Math.abs((c % 6) - 2.5) + Math.abs((r % 6) - 2.5); g.globalAlpha = .55; rect(x0 + c * 24, r * 24, 24, 24, C[d < 1.5 ? 3 : d < 2.5 ? 0 : d < 3.5 ? 1 : 2]); } } g.globalAlpha = 1;
+      g.fillStyle = "rgba(0,0,0,.35)"; g.fillRect(0, 0, W, H);
+    },
+    anim(t) { for (let i = 0; i < 6; i++) { const x = (i % 2 ? W * .93 : W * .07), y = H * (.2 + Math.floor(i / 2) * .25); glow(x, y, 50, "rgba(255,180,80,.35)", .5 + Math.sin(t * 2 + i) * .1); } },
+  },
+  jungle: {
+    base() {
+      g.fillStyle = lin(0, 0, 0, H, [[0, "#fde68a"], [.5, "#bbf7d0"], [1, "#365314"]]); g.fillRect(0, 0, W, H);
+      seed = 41; for (let i = 0; i < 26; i++) { const x = rnd() * W; if (Math.abs(x - W / 2) < 470) continue; const y = H * (.3 + rnd() * .3); rect(x - 8, y, 16, H - y, "#4a2a12"); circ(x, y, 60 + rnd() * 40, ["#166534", "#15803d", "#3f6212"][i % 3]); }
+      g.fillStyle = "#4d7c0f"; g.beginPath(); g.moveTo(0, H); for (let x = 0; x <= W; x += 10) g.lineTo(x, H * .8 - Math.abs(Math.sin(x * .3)) * 40); g.lineTo(W, H); g.fill();
+    },
+    anim(t) { for (let i = 0; i < 30; i++) { const x = (i * 97 + t * 10) % W, y = H * .3 + (i * 53) % (H * .5); if (Math.abs(x - W / 2) < 460) continue; glow(x, y, 6, "rgba(255,255,200,.8)", (Math.sin(t * 3 + i) + 1) / 2); } if (Math.random() < .01) P.push({ x: Math.random() < .5 ? -10 : W + 10, y: H * (.1 + Math.random() * .2), a: 0, k: "bird", v: 0 }); },
+  },
+  city: {
+    base() {
+      g.fillStyle = lin(0, 0, 0, H, [[0, "#9fd0f5"], [.7, "#f3d2a8"], [1, "#78716c"]]); g.fillRect(0, 0, W, H);
+      seed = 51; for (let x = 0; x < W; x += 90 + rnd() * 30) { if (Math.abs(x - W / 2) < 520) continue; const h = 160 + rnd() * 220; rect(x, H - h, 84, h, ["#b4532a", "#c2410c", "#a16207", "#e7d8bf"][Math.floor(rnd() * 4)]); for (let y = H - h + 20; y < H - 60; y += 44) for (let k = 0; k < 2; k++) rect(x + 14 + k * 34, y, 20, 26, rnd() < .3 ? "#fde68a" : "#3b1d0b"); poly([[x - 6, H - h], [x + 42, H - h - 30], [x + 90, H - h]], "#451a03"); }
+      for (let i = 0; i < 6; i++) { const y = H * (.2 + i * .03); g.strokeStyle = "rgba(20,20,20,.5)"; g.lineWidth = 1.5; g.beginPath(); g.moveTo(0, y); g.quadraticCurveTo(W / 2, y + 60, W, y + i * 5); g.stroke(); }
+    },
+    anim(t) { const y = H * .93; for (let i = 0; i < 3; i++) { const x = ((t * 80 + i * 500) % (W + 200)) - 100; if (Math.abs(x - W / 2) < 460) continue; rect(x - 30, y - 30, 60, 26, "#16a34a"); rect(x - 30, y - 34, 60, 6, "#f8fafc"); circ(x - 18, y - 2, 7, "#111"); circ(x + 18, y - 2, 7, "#111"); } },
+  },
 };
 const sc = S[scene] || S.monastery;
 
@@ -266,6 +309,11 @@ const SOUND = {
   river() { filtered("lowpass", 380, .8, .14); filtered("bandpass", 1400, 1.2, .02); setInterval(() => ping([523, 784], 2.2, .02), 11000); },
   snow() { const { fl } = filtered("bandpass", 350, 1.4, .1); setInterval(() => fl.frequency.setTargetAtTime(200 + Math.random() * 500, ac.currentTime, 2.5), 3000); setInterval(() => ping([220, 220 * 2.7], 5, .03), 12000); },
   stupa() { osc(98, "sine", .035); osc(147, "sine", .015); setInterval(() => ping([1568, 2093], 1.2, .02), 3200); let k = 0; setInterval(() => { drum(k % 2 ? 160 : 110, .05); k++; }, 1400); },
+  teahouse() { const { fl } = filtered("bandpass", 500, .6, .06); setInterval(() => fl.frequency.setTargetAtTime(300 + Math.random() * 500, ac.currentTime, 2), 3000); setInterval(() => ping([1568], .4, .015), 4100); },
+  pottery() { filtered("lowpass", 300, 1, .07); let k = 0; setInterval(() => { drum(k % 2 ? 140 : 90, .05); k++; }, 900); },
+  loom() { let k = 0; setInterval(() => { const { gn } = filtered("highpass", 2500, 1, 0); gn.gain.setValueAtTime(.05, ac.currentTime); gn.gain.exponentialRampToValueAtTime(.0001, ac.currentTime + .08); drum(k % 2 ? 220 : 160, .04); k++; }, 700); },
+  jungle() { filtered("bandpass", 3000, 2, .02); setInterval(() => { if (Math.random() < .7) { const f = 1800 + Math.random() * 1500; for (let i = 0; i < 4; i++) setTimeout(() => ping([f - i * 80], .1, .015), i * 90); } }, 1600); },
+  city() { filtered("lowpass", 250, .7, .1); setInterval(() => { if (Math.random() < .5) { ping([440, 554], .3, .02); } }, 2600); },
   nighttree() { osc(130.8, "sine", .025); osc(196, "sine", .015); setInterval(() => { for (let i = 0; i < 3; i++) setTimeout(() => ping([4200 + Math.random() * 300], .05, .012), i * 60); }, 900); },
 };
 function start() { if (ac || muted) return; try { ac = new AudioContext(); master = ac.createGain(); master.gain.value = 0; master.connect(ac.destination); master.gain.setTargetAtTime(.5, ac.currentTime, 1.5); (SOUND[scene] || SOUND.monastery)(); } catch (e) {} }

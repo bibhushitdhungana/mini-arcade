@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Summit Fever · Mini Arcade</title>
+<link rel="stylesheet" href="../arcade.css">
+</head>
+<body data-scene="snow">
+<main class="game">
+  <a class="back" href="../?from=summit-fever">← Back to the valley</a>
+  <h1>Summit Fever</h1>
+  <p class="sub">Pasang's expeditions from base camp to the top</p>
+  <div class="hud"><div><span>Best</span><b id="best">0</b></div></div>
+  <div class="frame"><canvas id="c" width="880" height="560"></canvas></div>
+  <p class="hint">Arrow keys, or hold the left or right side of the screen, to steer. Collect prayer flags to buy gear. Progress saves on this device.</p>
+</main>
+<script src="../ambience.js"></script>
+<script>
+(() => {
+const GAME_ID = "summit-fever";
+const cv = document.getElementById("c"), g = cv.getContext("2d"), W = 880, H = 560, TAU = Math.PI * 2, SERIF = "Cinzel, Georgia, serif";
+const DPR = Math.min(2, devicePixelRatio || 1); cv.width = W * DPR; cv.height = H * DPR; g.scale(DPR, DPR);
+const $ = id => document.getElementById(id), BEST = "arcade-best-" + GAME_ID; $("best").textContent = localStorage.getItem(BEST) || 0;
+const circ = (x, y, r, c) => { g.beginPath(); g.arc(x, y, Math.max(0, r), 0, TAU); g.fillStyle = c; g.fill(); };
+const ell = (x, y, rx, ry, c, rot = 0) => { g.beginPath(); g.ellipse(x, y, Math.abs(rx), Math.abs(ry), rot, 0, TAU); g.fillStyle = c; g.fill(); };
+const rect = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+const poly = (p, c) => { g.beginPath(); p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fillStyle = c; g.fill(); };
+const line = (x1, y1, x2, y2, c, w = 1) => { g.strokeStyle = c; g.lineWidth = w; g.lineCap = "round"; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); };
+const lin = (x1, y1, x2, y2, s) => { const r = g.createLinearGradient(x1, y1, x2, y2); s.forEach(([o, c]) => r.addColorStop(o, c)); return r; };
+const rad = (x, y, r0, r1, s) => { const r = g.createRadialGradient(x, y, r0, x, y, r1); s.forEach(([o, c]) => r.addColorStop(o, c)); return r; };
+const glow = (x, y, r, c, a = 1) => { g.save(); g.globalCompositeOperation = "lighter"; g.globalAlpha = Math.max(0, Math.min(1, a)); g.fillStyle = rad(x, y, 0, r, [[0, c], [1, "rgba(0,0,0,0)"]]); g.fillRect(x - r, y - r, r * 2, r * 2); g.restore(); };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+let ac = null; const au = () => { if (!ac) try { ac = new AudioContext(); } catch (e) {} };
+function tone(f, d = .2, type = "sine", v = .05, delay = 0) { if (!ac) return; const t0 = ac.currentTime + delay, o = ac.createOscillator(), gn = ac.createGain(); o.type = type; o.frequency.value = f; gn.gain.setValueAtTime(0, t0); gn.gain.linearRampToValueAtTime(v, t0 + .01); gn.gain.exponentialRampToValueAtTime(.0001, t0 + d); o.connect(gn).connect(ac.destination); o.start(t0); o.stop(t0 + d + .05); }
+let pops = []; const pop = (x, y, s, c = "#fff", t = 1.2) => pops.push({ x, y, s, c, t });
+function drawPops(dt) { pops.forEach(p => { p.t -= dt; p.y -= 26 * dt; g.globalAlpha = clamp(p.t * 2, 0, 1); g.font = `900 19px ${SERIF}`; g.textAlign = "center"; g.textBaseline = "alphabetic"; g.strokeStyle = "rgba(0,0,0,.65)"; g.lineWidth = 4; g.strokeText(p.s, p.x, p.y); g.fillStyle = p.c; g.fillText(p.s, p.x, p.y); g.globalAlpha = 1; }); pops = pops.filter(p => p.t > 0); }
+function overlay(title, lines, prompt, tint = "rgba(15,6,4,.72)") { g.fillStyle = tint; g.fillRect(0, 0, W, H); g.textAlign = "center"; g.textBaseline = "alphabetic"; g.fillStyle = "#f3c969"; g.font = `900 44px ${SERIF}`; g.fillText(title, W / 2, 200); g.fillStyle = "#f5e8cc"; g.font = `500 20px Georgia, serif`; lines.forEach((l, i) => g.fillText(l, W / 2, 250 + i * 30)); g.fillStyle = "#fff"; g.font = `700 16px ${SERIF}`; g.fillText(prompt, W / 2, 350); }
+function saveBest(s) { const b = +localStorage.getItem(BEST) || 0; if (s > b) { localStorage.setItem(BEST, s); $("best").textContent = s; } }
+function hudSet(k, v) { const e = $(k); if (e) e.textContent = v; }
+function bar(x, y, w, h, f, c, label) { rect(x, y, w, h, "rgba(0,0,0,.5)"); rect(x, y, w * clamp(f, 0, 1), h, c); g.strokeStyle = "rgba(255,255,255,.35)"; g.lineWidth = 1; g.strokeRect(x + .5, y + .5, w - 1, h - 1); if (label) { g.fillStyle = "#fff"; g.font = `700 11px ${SERIF}`; g.textAlign = "left"; g.fillText(label, x, y - 5); } }
+const toXY = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height]; };
+function run(update, draw) { let last = performance.now(); const f = now => { const dt = clamp((now - last) / 1000, 0, .05); last = now; update(dt); draw(dt); requestAnimationFrame(f); }; requestAnimationFrame(f); }
+
+// ---- game kit for the bigger games: buttons, saves, particles, music
+const rr = (x, y, w, h, r, fill, stroke, lw = 3) => { g.beginPath(); g.roundRect(x, y, w, h, r); if (fill) { g.fillStyle = fill; g.fill(); } if (stroke) { g.strokeStyle = stroke; g.lineWidth = lw; g.stroke(); } };
+const txt = (s, x, y, size = 18, c = "#fff", align = "center", weight = 900, stroke = "rgba(0,0,0,.55)") => { g.font = `${weight} ${size}px ${SERIF}`; g.textAlign = align; g.textBaseline = "middle"; if (stroke) { g.strokeStyle = stroke; g.lineWidth = Math.max(3, size / 5); g.lineJoin = "round"; g.strokeText(s, x, y); } g.fillStyle = c; g.fillText(s, x, y); };
+const ease = { out: t => 1 - Math.pow(1 - t, 3), back: t => 1 + 2.7 * Math.pow(t - 1, 3) + 1.7 * Math.pow(t - 1, 2), inOut: t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2 };
+let BTN = [], BTN_NEXT = [], pressed = null, PTR = { x: 0, y: 0, down: false };
+function button(x, y, w, h, label, on, o = {}) { const hot = PTR.x > x && PTR.x < x + w && PTR.y > y && PTR.y < y + h, dn = pressed && pressed.label === label && pressed.x === x && pressed.y === y && hot;
+  const c = o.color || "#f59e0b", dark = o.dark || "#9a3412", off = o.disabled; const py = dn ? 4 : 0;
+  rr(x, y + 6, w, h, 14, off ? "#555" : dark); rr(x, y + py, w, h, 14, off ? "#888" : c, "rgba(0,0,0,.35)", 2); rr(x + 5, y + py + 4, w - 10, h * .38, 9, "rgba(255,255,255,.25)");
+  if (hot && !off && !dn) rr(x - 2, y - 2, w + 4, h + 4, 16, null, "#fff", 2);
+  txt(label, x + w / 2, y + h / 2 + py + 1, o.size || 20, o.text || "#fff"); if (o.sub) txt(o.sub, x + w / 2, y + h - 10 + py, 11, "#fff7e0", "center", 700);
+  if (!off) BTN_NEXT.push({ x, y, w, h, label, on }); }
+function iconCoin(x, y, r = 10) { circ(x, y, r, "#b45309"); circ(x, y - 1, r * .86, "#facc15"); circ(x, y - 1, r * .5, "#fde68a"); rect(x - r * .18, y - r * .55, r * .36, r * 1.1, "#d97706"); }
+function iconStar(x, y, r, on = true) { g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr2 = i % 2 ? r * .45 : r; g.lineTo(x + Math.cos(a) * rr2, y + Math.sin(a) * rr2); } g.closePath(); g.fillStyle = on ? "#facc15" : "rgba(0,0,0,.35)"; g.fill(); g.strokeStyle = on ? "#b45309" : "rgba(255,255,255,.3)"; g.lineWidth = 2.5; g.stroke(); }
+function panel(x, y, w, h, title) { rr(x + 6, y + 10, w, h, 22, "rgba(0,0,0,.35)"); rr(x, y, w, h, 22, "#fff7e6", "#7c2d12", 5); rr(x + 10, y + 10, w - 20, h - 20, 16, null, "#f59e0b", 2); if (title) { rr(x + w / 2 - 150, y - 26, 300, 52, 16, "#b91c1c", "#7c2d12", 4); txt(title, x + w / 2, y, 24, "#fde68a"); } }
+// saves
+const SAVE_KEY = "arcade-save-" + GAME_ID;
+function loadSave(def) { try { return Object.assign(def, JSON.parse(localStorage.getItem(SAVE_KEY) || "{}")); } catch (e) { return def; } }
+function store() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) {} }
+// particles and shake
+let parts = [], shakeT = 0;
+function burst(x, y, n, c, sp = 200, o = {}) { for (let i = 0; i < n; i++) { const a = Math.random() * TAU, v = sp * (.3 + Math.random() * .7); parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - (o.up || 0), t: o.t || (.5 + Math.random() * .5), r: o.r || (2 + Math.random() * 4), c: Array.isArray(c) ? c[i % c.length] : c, g: o.g ?? 400, sq: o.sq }); } }
+function drawParts(dt) { parts.forEach(p => { p.t -= dt; p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; g.globalAlpha = clamp(p.t * 2, 0, 1); if (p.sq) { g.save(); g.translate(p.x, p.y); g.rotate(p.t * 9); rect(-p.r, -p.r / 2, p.r * 2, p.r, p.c); g.restore(); } else circ(p.x, p.y, p.r, p.c); }); g.globalAlpha = 1; parts = parts.filter(p => p.t > 0); }
+const shake = s => shakeT = Math.max(shakeT, s);
+// little music loop (pentatonic, can be muted)
+let musicOn = localStorage.getItem("arcade-music") !== "0", musicT = 0, musicStep = 0;
+function music(dt, notes, bpm = 100) { if (!musicOn || !ac) return; musicT -= dt; if (musicT > 0) return; musicT = 60 / bpm / 2; const n = notes[musicStep % notes.length]; if (n) tone(n, .28, "triangle", .018); if (musicStep % 4 === 0) tone(notes[0] / 2, .4, "sine", .025); musicStep++; }
+function musicBtn(x, y) { button(x, y, 44, 40, musicOn ? "♪" : "–", () => { musicOn = !musicOn; localStorage.setItem("arcade-music", musicOn ? "1" : "0"); }, { color: "#0ea5e9", dark: "#075985", size: 18 }); }
+// pointer plumbing: games define onDown/onMove/onUp(x, y) if they need raw input
+function hookPointer(onDown, onMove, onUp) {
+  cv.addEventListener("pointerdown", e => { au(); const [x, y] = toXY(e); PTR.x = x; PTR.y = y; PTR.down = true; pressed = BTN.slice().reverse().find(b => x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h) || null; if (pressed) { tone(660, .05, "square", .03); return; } onDown && onDown(x, y, e); });
+  cv.addEventListener("pointermove", e => { const [x, y] = toXY(e); PTR.x = x; PTR.y = y; onMove && onMove(x, y, e); });
+  const up = e => { const [x, y] = toXY(e); PTR.down = false; if (pressed) { const b = pressed; pressed = null; if (x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h) b.on(); return; } onUp && onUp(x, y, e); };
+  cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", () => { PTR.down = false; pressed = null; });
+}
+function runKit(update, draw) { run(dt => { update(dt); }, dt => { BTN_NEXT = []; g.save(); if (shakeT > 0) { shakeT -= dt; g.translate((Math.random() - .5) * shakeT * 30, (Math.random() - .5) * shakeT * 30); } draw(dt); g.restore(); BTN = BTN_NEXT; }); }
+
+// SUMMIT FEVER: bounce up the Himalaya camp by camp. Gear, oxygen, wind and ice.
+const S = loadSave({ flags: 0, gear: { boots: 0, tank: 0, suit: 0, charm: 0 }, camp: [], stars: [] });
+const MTS = [
+  { name: "Poon Hill", h: 3210, stages: 3, sky: "#7dd3fc", hard: 0 },
+  { name: "Annapurna Base", h: 4130, stages: 4, sky: "#60a5fa", hard: 1 },
+  { name: "Ama Dablam", h: 6812, stages: 4, sky: "#3b82f6", hard: 2 },
+  { name: "Lhotse Face", h: 8516, stages: 5, sky: "#1d4ed8", hard: 3 },
+  { name: "Sagarmatha", h: 8849, stages: 5, sky: "#1e3a8a", hard: 4 },
+];
+const GEAR = [{ k: "boots", name: "Spring Boots", desc: "Jump higher", cost: [40, 110, 240] }, { k: "tank", name: "Oxygen Tank", desc: "Oxygen lasts longer", cost: [60, 150, 300] }, { k: "suit", name: "Down Suit", desc: "Less pushed by wind", cost: [50, 130] }, { k: "charm", name: "Lucky Charm", desc: "Start with a shield", cost: [120] }];
+const STAGE = 2600;
+let scene = "title", T = 0, mt, mi, P, plats, items, hazards, camY, flagsRun, oxy, wind, windT, stage, best, shield, startStage, fellOnce, keys = {}, result, steer = 0, shopMsg = "";
+function startMt(i, fromCamp) { mi = i; mt = MTS[i]; startStage = fromCamp ? (S.camp[i] || 0) : 0; stage = startStage; fellOnce = fromCamp && startStage > 0;
+  const y0 = -startStage * STAGE; P = { x: W / 2, y: y0 - 40, vx: 0, vy: -600, sq: 0, face: 1 }; camY = y0 - H + 120; plats = [{ x: 0, y: y0, w: W, k: "camp", camp: startStage }]; items = []; hazards = []; flagsRun = 0; oxy = 1; wind = 0; windT = 4; best = 0; shield = S.gear.charm ? 1 : 0; genTo(y0 - H * 2); scene = "play"; }
+function genTo(yTop) { let last = plats[plats.length - 1]; while (last.y > yTop) { const prog = (-last.y) / (STAGE * mt.stages), hard = mt.hard + prog * 2;
+    const nextCampY = -(Math.floor(-last.y / STAGE) + 1) * STAGE; let y = last.y - (62 + Math.random() * (40 + hard * 14));
+    if (y <= nextCampY + 40 && last.k !== "camp") { y = nextCampY; const c = Math.round(-y / STAGE); plats.push(last = { x: 0, y, w: W, k: c >= mt.stages ? "summit" : "camp", camp: c }); continue; }
+    const r = Math.random(), k = r < .08 + hard * .02 ? "ladder" : r < .2 + hard * .05 ? "ice" : r < .3 + hard * .06 ? "crumble" : r < .38 + hard * .05 ? "move" : "rock";
+    const w = Math.max(54, 104 - hard * 8 - Math.random() * 20), x = 20 + Math.random() * (W - 40 - w); plats.push(last = { x, y, w, k, ox: x, ph: Math.random() * 6 });
+    if (Math.random() < .35) items.push({ k: "flag", x: x + w / 2, y: y - 40 }); if (Math.random() < (prog > .3 ? .08 : .03) + (mt.hard > 1 ? .04 : 0)) items.push({ k: "oxy", x: x + w / 2 + 20, y: y - 46 }); } }
+function update(dt) { T += dt; music(dt, [330, 0, 392, 0, 440, 494, 0, 440, 392, 0, 330, 294, 0, 330, 0, 0], 108);
+  if (scene !== "play") return;
+  let ix = steer; if (keys.arrowleft || keys.a) ix = -1; if (keys.arrowright || keys.d) ix = 1;
+  windT -= dt; if (windT < 0) { if (wind) { wind = 0; windT = 4 + Math.random() * 4; } else if (mt.hard + stage > 0) { wind = (Math.random() < .5 ? -1 : 1) * (160 + mt.hard * 50) * (1 - S.gear.suit * .3); windT = 2.5; tone(200, .8, "sawtooth", .015); } }
+  P.vx += (ix * 420 - P.vx) * Math.min(1, dt * 7) + wind * dt; if (ix) P.face = ix; P.vy += 1500 * dt; P.x += P.vx * dt; P.y += P.vy * dt; P.sq = Math.max(0, P.sq - dt * 4);
+  if (P.x < -15) P.x += W + 30; if (P.x > W + 15) P.x -= W + 30;
+  plats.forEach(p => { if (p.k === "move") p.x = p.ox + Math.sin(T * 1.4 + p.ph) * 60; if (p.fall) p.y += 400 * dt; });
+  if (P.vy > 0) for (const p of plats) { if (p.fall || p.gone) continue; if (P.x > p.x - 8 && P.x < p.x + p.w + 8 && P.y >= p.y - 4 && P.y - P.vy * dt <= p.y + 2) {
+      P.y = p.y; const jump = 860 * (1 + S.gear.boots * .07); P.vy = p.k === "ladder" ? -jump * 1.55 : -jump; P.sq = 1; tone(p.k === "ladder" ? 660 : 330 + Math.random() * 40, .06, "triangle", .03);
+      if (p.k === "crumble") { p.fall = 1; burst(P.x, p.y, 10, "#a16207", 100); } if (p.k === "ice") { p.hits = (p.hits || 0) + 1; if (p.hits > 1) { p.gone = 1; burst(p.x + p.w / 2, p.y, 14, "#bae6fd", 140); } }
+      if ((p.k === "camp" || p.k === "summit") && p.camp > stage) { stage = p.camp; oxy = 1; if (p.k === "summit") return summit(); S.camp[mi] = Math.max(S.camp[mi] || 0, stage); store(); pop(W / 2, p.y - camY - 60, `CAMP ${stage} REACHED!`, "#fde047", 2); [523, 659, 784].forEach((n, k) => tone(n, .2, "triangle", .05, k * .08)); burst(P.x, P.y, 30, ["#facc15", "#fff", "#ef4444"], 260, { up: 100 }); }
+      break; } }
+  items.forEach(it => { if (!it.got && Math.hypot(P.x - it.x, P.y - 20 - it.y) < 28) { it.got = 1; if (it.k === "flag") { flagsRun++; tone(988, .06, "square", .03); } else { oxy = Math.min(1, oxy + .4); pop(it.x, it.y - camY, "+O₂", "#7dd3fc"); tone(523, .2, "sine", .05); } } });
+  // hazards: falling ice and choughs
+  if (Math.random() < dt * (.08 + mt.hard * .06 + stage * .03)) hazards.push(Math.random() < .55 ? { k: "ice", x: 40 + Math.random() * (W - 80), y: camY - 120, vy: 0, warn: 1.1 } : { k: "bird", x: Math.random() < .5 ? -30 : W + 30, y: camY + 80 + Math.random() * 300, vx: 0 });
+  hazards.forEach(h => { if (h.k === "ice") { h.warn -= dt; if (h.warn < 0) { h.vy += 900 * dt; h.y += h.vy * dt; } } else { h.vx = h.vx || (h.x < 0 ? 170 : -170); h.x += h.vx * dt; h.y += Math.sin(T * 6) * 30 * dt; }
+    if (!h.hit && Math.hypot(P.x - h.x, P.y - 20 - h.y) < 28) { h.hit = 1; if (shield) { shield = 0; pop(P.x, P.y - camY - 40, "SHIELD!", "#a5f3fc"); burst(P.x, P.y - 20, 20, "#a5f3fc", 200); } else { P.vy = Math.max(P.vy, 200); P.vx += (h.k === "bird" ? Math.sign(h.vx) : (Math.random() - .5)) * 500; oxy -= .15; shake(.4); tone(140, .3, "sawtooth", .05); } } });
+  hazards = hazards.filter(h => h.y < camY + H + 100 && h.x > -60 && h.x < W + 60);
+  const alt = -P.y; best = Math.max(best, alt); const drain = stage >= 1 || mt.hard >= 2 ? (.02 + mt.hard * .012 + stage * .008) * (1 - S.gear.tank * .22) : 0; oxy -= drain * dt; if (oxy <= 0) return fall("OUT OF OXYGEN");
+  camY = Math.min(camY, P.y - H * .45); genTo(camY - H); plats = plats.filter(p => p.y < camY + H + 60 || p.k === "camp"); items = items.filter(i => i.y < camY + H + 60);
+  if (P.y > camY + H + 40) fall("YOU FELL"); }
+function altM(y) { const frac = clamp(-y / (STAGE * mt.stages), 0, 1); return Math.round(mt.h * .55 + frac * mt.h * .45); }
+function fall(why) { S.flags += flagsRun; store(); result = { win: false, why, alt: altM(-best), flags: flagsRun }; scene = "result"; tone(220, .6, "sawtooth", .04); tone(110, .8, "sawtooth", .04, .2); fellOnce = true; }
+function summit() { S.flags += flagsRun + 25; const st = 1 + (fellOnce ? 0 : 1) + (flagsRun >= 12 + mt.stages * 4 ? 1 : 0); S.stars[mi] = Math.max(S.stars[mi] || 0, st); S.camp[mi] = 0; store(); saveBest(S.stars.reduce((a, b) => a + (b || 0), 0) * 1000 + S.flags);
+  result = { win: true, st, flags: flagsRun + 25, alt: mt.h }; scene = "result"; [523, 659, 784, 1046, 1318].forEach((n, k) => tone(n, .4, "triangle", .05, k * .1)); burst(W / 2, 200, 80, ["#2563eb", "#fff", "#dc2626", "#16a34a", "#facc15"], 400, { sq: true, up: 200 }); }
+// ---------- drawing
+function sky(alt) { const k = clamp(alt / (STAGE * (mt ? mt.stages : 4)), 0, 1); g.fillStyle = lin(0, 0, 0, H, [[0, k > .6 ? "#0f172a" : (mt ? mt.sky : "#60a5fa")], [1, "#e0f2fe"]]); g.fillRect(0, 0, W, H);
+  if (k > .5) for (let i = 0; i < 40; i++) circ((i * 173) % W, (i * 97) % (H * .5), 1.2, `rgba(255,255,255,${(k - .5) * 1.6})`);
+  const par = (camY || 0) * .05; for (const [c, sh, base] of [["#cbd5e1", .02, 430], ["#94a3b8", .05, 500]]) { g.beginPath(); g.moveTo(0, H); for (let x = 0; x <= W; x += 40) g.lineTo(x, base - par * sh * 10 - Math.abs(Math.sin(x / 90 + sh * 50)) * 160); g.lineTo(W, H); g.fillStyle = c; g.fill(); } }
+function platDraw(p) { const y = p.y - camY, x = p.x; if (p.gone) return;
+  if (p.k === "camp" || p.k === "summit") { rect(0, y, W, 40, "#e2e8f0"); rect(0, y, W, 8, "#fff"); if (p.k === "summit") { line(W / 2, y, W / 2, y - 90, "#78350f", 4); poly([[W / 2, y - 90], [W / 2 + 50, y - 78], [W / 2, y - 66]], "#dc2626"); txt("SUMMIT", W / 2, y + 22, 18, "#1e3a8a", "center", 900, null); }
+    else { for (const [tx, c] of [[200, "#f97316"], [260, "#facc15"], [640, "#ef4444"]]) { poly([[tx - 26, y], [tx, y - 34], [tx + 26, y]], c); poly([[tx - 6, y], [tx, y - 14], [tx + 6, y]], "#451a03"); } txt(p.camp ? `CAMP ${p.camp}` : "BASE CAMP", W / 2, y + 22, 16, "#334155", "center", 900, null);
+      for (let i = 0; i < 10; i++) { const fx = 320 + i * 26, fy = y - 40 + Math.sin(i / 9 * Math.PI) * 10; poly([[fx, fy], [fx + 18, fy], [fx + 18, fy + 14], [fx, fy + 14]], ["#2563eb", "#f8fafc", "#dc2626", "#16a34a", "#facc15"][i % 5]); } } return; }
+  const c = { rock: ["#78716c", "#a8a29e"], ice: ["#38bdf8", "#bae6fd"], crumble: ["#92400e", "#d6a35c"], move: ["#57534e", "#a8a29e"], ladder: ["#94a3b8", "#e2e8f0"] }[p.k];
+  if (p.k === "ladder") { rr(x, y - 4, p.w, 10, 4, c[0]); for (let k = 6; k < p.w; k += 12) rect(x + k, y - 6, 3, 14, c[1]); txt("⇡", x + p.w / 2, y - 14, 16, "#fde047", "center", 900, null); return; }
+  rr(x, y, p.w, 16, 6, c[0]); rr(x - 2, y - 4, p.w + 4, 9, 5, p.k === "rock" || p.k === "move" ? "#f8fafc" : c[1]); if (p.k === "crumble") for (let k = 10; k < p.w; k += 18) line(x + k, y + 2, x + k + 5, y + 14, "#451a03", 2);
+  if (p.k === "ice" && p.hits) line(x + 8, y + 4, x + p.w - 8, y + 10, "#fff", 2); if (p.k === "move") { line(x + 4, y + 8, x - 10, y + 8, "rgba(255,255,255,.5)", 2); line(x + p.w - 4, y + 8, x + p.w + 10, y + 8, "rgba(255,255,255,.5)", 2); } }
+function climber(x, y, sq, face) { g.save(); g.translate(x, y); g.scale(face * (1 + sq * .2), 1 - sq * .25); rr(-14, -40, 12, 26, 4, "#334155"); rr(-10, -44, 22, 32, 8, "#dc2626"); rect(-10, -26, 22, 4, "#111"); circ(2, -52, 10, "#e0aa80"); ell(2, -58, 11, 7, "#facc15"); rr(-2, -54, 12, 5, 2, "#0f172a"); rect(-8, -14, 6, 14, "#1f2937"); rect(4, -14, 6, 14, "#1f2937"); line(12, -36, 20, -46, "#78716c", 3); g.restore();
+  if (shield) { g.strokeStyle = "rgba(165,243,252,.8)"; g.lineWidth = 3; g.beginPath(); g.arc(x, y - 26, 34, 0, TAU); g.stroke(); } }
+function draw(dt) {
+  if (scene === "play") { sky(-camY); plats.forEach(platDraw);
+    items.forEach(it => { if (it.got) return; const y = it.y - camY + Math.sin(T * 4 + it.x) * 4; if (it.k === "flag") { line(it.x - 8, y + 10, it.x - 8, y - 14, "#78350f", 2); poly([[it.x - 8, y - 14], [it.x + 10, y - 8], [it.x - 8, y - 2]], ["#2563eb", "#dc2626", "#16a34a", "#facc15"][Math.abs(it.x | 0) % 4]); } else { rr(it.x - 8, y - 14, 16, 28, 6, "#0ea5e9", "#0c4a6e", 2); rect(it.x - 4, y - 20, 8, 6, "#475569"); glow(it.x, y, 30, "rgba(125,211,252,.6)"); } });
+    hazards.forEach(h => { const y = h.y - camY; if (h.k === "ice") { if (h.warn > 0) { txt("!", h.x, 20, 26, "#ef4444"); } else poly([[h.x - 14, y - 10], [h.x + 12, y - 14], [h.x + 16, y + 8], [h.x - 6, y + 14]], "#e0f2fe"); } else { g.save(); g.translate(h.x, y); g.scale(Math.sign(h.vx || 1), 1); ell(0, 0, 14, 7, "#111"); poly([[12, -2], [20, 0], [12, 3]], "#facc15"); const f = Math.sin(T * 20) * 10; poly([[-4, 0], [6, 0], [0, -12 - f]], "#1f2937"); g.restore(); } });
+    climber(P.x, P.y - camY, P.sq, P.face);
+    if (wind) { for (let i = 0; i < 12; i++) { const y = (i * 53 + T * 40) % H, x = ((T * wind * 1.5 + i * 97) % (W + 200) + W + 200) % (W + 200) - 100; line(x, y, x + Math.sign(wind) * 40, y, "rgba(255,255,255,.5)", 2); } txt(wind > 0 ? "WIND ▶▶" : "◀◀ WIND", W / 2, 70, 16, "#e0f2fe"); }
+    // HUD
+    rr(10, 8, 330, 44, 14, "rgba(0,0,0,.55)"); txt(`${altM(P.y)} m`, 70, 30, 18, "#fff"); poly([[130, 22], [146, 28], [130, 34]], "#dc2626"); line(130, 20, 130, 40, "#fde68a", 2); txt(String(S.flags + flagsRun), 152, 30, 17, "#fde68a", "left"); bar(214, 24, 110, 12, oxy, oxy > .3 ? "#38bdf8" : "#ef4444", ""); txt("O₂", 204, 30, 12, "#bae6fd", "right");
+    rr(W - 28, 70, 14, 400, 7, "rgba(0,0,0,.4)"); const prog = clamp(-P.y / (STAGE * mt.stages), 0, 1); for (let c = 0; c <= mt.stages; c++) circ(W - 21, 470 - c / mt.stages * 400, 6, c <= stage ? "#facc15" : "#64748b"); circ(W - 21, 470 - prog * 400, 8, "#dc2626");
+    txt(mt.name.toUpperCase(), W - 40, 56, 12, "#fff", "right"); button(W - 120, 490, 100, 46, "QUIT", () => fall("YOU HEADED DOWN"), { color: "#78716c", dark: "#44403c", size: 14 });
+    drawParts(dt); drawPops(dt); return; }
+  sky(0); g.fillStyle = "rgba(10,20,40,.45)"; g.fillRect(0, 0, W, H);
+  if (scene === "title") { const b = 1 + Math.sin(T * 2) * .02; g.save(); g.translate(W / 2, 140); g.scale(b, b); txt("SUMMIT FEVER", 0, 0, 64, "#fff"); g.restore(); txt("Bounce up the Himalaya, camp by camp", W / 2, 195, 18, "#e0f2fe", "center", 600);
+    climber(W / 2, 290 + Math.abs(Math.sin(T * 4)) * -30, 0, 1); button(W / 2 - 120, 330, 240, 64, "CLIMB", () => scene = "mts", { color: "#dc2626", dark: "#7f1d1d", size: 26 }); button(W / 2 - 120, 410, 240, 54, "GEAR SHOP", () => scene = "shop", { color: "#0ea5e9", dark: "#075985" });
+    txt("← → or drag to steer. Land on ledges to bounce higher.", W / 2, 500, 14, "#e0f2fe", "center", 600); musicBtn(W - 60, 10); }
+  if (scene === "mts") { txt("CHOOSE A MOUNTAIN", W / 2, 46, 30, "#fff"); MTS.forEach((m, i) => { const x = 40 + i * 166, open = i === 0 || (S.stars[i - 1] || 0) > 0, cp = S.camp[i] || 0;
+      poly([[x, 330], [x + 75, 130 - i * 12], [x + 150, 330]], open ? "#e2e8f0" : "#64748b"); poly([[x + 50, 180 - i * 8], [x + 75, 130 - i * 12], [x + 100, 180 - i * 8], [x + 82, 170], [x + 66, 186]], "#fff");
+      txt(m.name, x + 75, 360, 15, open ? "#fff" : "#94a3b8"); txt(m.h + " m", x + 75, 382, 12, "#bae6fd", "center", 700); for (let s = 0; s < 3; s++) iconStar(x + 45 + s * 30, 408, 10, s < (S.stars[i] || 0));
+      button(x + 15, 430, 120, 44, open ? "CLIMB" : "🔒", () => startMt(i, false), { color: open ? "#dc2626" : "#57534e", dark: "#1c1917", size: 16, disabled: !open });
+      if (open && cp) button(x + 15, 480, 120, 40, "CAMP " + cp, () => startMt(i, true), { color: "#16a34a", dark: "#14532d", size: 13 }); });
+    button(20, 500, 110, 44, "◀ BACK", () => scene = "title", { color: "#78716c", dark: "#44403c", size: 14 }); }
+  if (scene === "shop") { panel(80, 60, 720, 450, "GEAR SHOP"); poly([[120, 96], [136, 102], [120, 108]], "#dc2626"); txt(`${S.flags} prayer flags`, 142, 102, 17, "#7c2d12", "left", 900, null);
+    GEAR.forEach((u, i) => { const x = 110 + (i % 2) * 340, y = 130 + Math.floor(i / 2) * 120, lv = S.gear[u.k], max = lv >= u.cost.length, c = u.cost[lv];
+      rr(x, y, 320, 100, 14, "#fde7c7", "#c2410c", 2); txt(u.name, x + 16, y + 26, 18, "#7c2d12", "left", 900, null); txt(u.desc, x + 16, y + 52, 12, "#9a3412", "left", 600, null); for (let k = 0; k < u.cost.length; k++) rr(x + 16 + k * 22, y + 72, 16, 12, 3, k < lv ? "#16a34a" : "rgba(0,0,0,.15)");
+      button(x + 196, y + 30, 110, 48, max ? "MAX" : c + " ⚑", () => { if (S.flags >= c) { S.flags -= c; S.gear[u.k]++; store(); tone(784, .2, "triangle", .05); burst(x + 250, y + 54, 20, ["#facc15", "#fff"], 200); } else { shopMsg = "Collect more prayer flags on the climb!"; setTimeout(() => shopMsg = "", 1600); } }, { disabled: max, color: S.flags >= c ? "#16a34a" : "#a8a29e", dark: "#14532d", size: 17 }); });
+    if (shopMsg) txt(shopMsg, W / 2, 400, 15, "#b91c1c", "center", 900, null); button(110, 440, 130, 48, "◀ BACK", () => scene = "title", { color: "#78716c", dark: "#44403c", size: 15 }); button(640, 440, 130, 48, "CLIMB ▶", () => scene = "mts", { color: "#dc2626", dark: "#7f1d1d", size: 15 }); }
+  if (scene === "result") { panel(200, 100, 480, 360, result.win ? "ON TOP OF THE WORLD!" : result.why); if (result.win) for (let s = 0; s < 3; s++) iconStar(350 + s * 90, 180 - (s === 1 ? 14 : 0), 34, s < result.st);
+    txt(`${mt.name}  ·  ${result.alt} m`, W / 2, 250, 20, "#7c2d12", "center", 900, null); txt(`+${result.flags} prayer flags`, W / 2, 284, 16, "#9a3412", "center", 700, null); if (!result.win && S.camp[mi]) txt(`You can restart from Camp ${S.camp[mi]}`, W / 2, 314, 14, "#15803d", "center", 800, null);
+    button(230, 380, 130, 54, "SHOP", () => scene = "shop", { color: "#0ea5e9", dark: "#075985" }); button(375, 380, 130, 54, result.win ? "MAP" : "RETRY", () => result.win ? scene = "mts" : startMt(mi, false), { color: "#f59e0b", dark: "#9a3412" });
+    if (!result.win && S.camp[mi]) button(520, 380, 130, 54, "CAMP " + S.camp[mi], () => startMt(mi, true), { color: "#16a34a", dark: "#14532d" }); else if (result.win && mi < 4) button(520, 380, 130, 54, "NEXT ▶", () => scene = "mts", { color: "#16a34a", dark: "#14532d" }); }
+  drawParts(dt); drawPops(dt); }
+hookPointer((x) => { if (scene === "play") steer = x < W / 2 ? -1 : 1; }, (x) => { if (scene === "play" && PTR.down) steer = x < W / 2 ? -1 : 1; }, () => steer = 0);
+addEventListener("keydown", e => { au(); if (e.key.startsWith("Arrow") || e.key === " ") e.preventDefault(); keys[e.key.toLowerCase()] = true; if (e.key === " " && scene === "title") scene = "mts"; });
+addEventListener("keyup", e => keys[e.key.toLowerCase()] = false);
+window.__dbg = { st: () => ({ scene, alt: Math.round(-P.y), stage, oxy }) };
+runKit(update, draw);
+
+})();
+</script>
+</body>
+</html>

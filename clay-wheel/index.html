@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Clay Wheel · Mini Arcade</title>
+<link rel="stylesheet" href="../arcade.css">
+</head>
+<body data-scene="pottery">
+<main class="game">
+  <a class="back" href="../?from=clay-wheel">← Back to the valley</a>
+  <h1>Clay Wheel</h1>
+  <p class="sub">Bhaktapur Potters' Square</p>
+  <div class="hud"><div><span>Score</span><b id="score">0</b></div><div><span>Pot</span><b id="pot">1/5</b></div><div><span>Best</span><b id="best">0</b></div></div>
+  <div class="frame"><canvas id="c" width="880" height="560"></canvas></div>
+  <p class="hint">Hold and drag on the spinning clay to shape it. Enter fires the pot early. Arrow keys work too.</p>
+</main>
+<script src="../ambience.js"></script>
+<script>
+(() => {
+const GAME_ID = "clay-wheel";
+const cv = document.getElementById("c"), g = cv.getContext("2d"), W = 880, H = 560, TAU = Math.PI * 2, SERIF = "Cinzel, Georgia, serif";
+const DPR = Math.min(2, devicePixelRatio || 1); cv.width = W * DPR; cv.height = H * DPR; g.scale(DPR, DPR);
+const $ = id => document.getElementById(id), BEST = "arcade-best-" + GAME_ID; $("best").textContent = localStorage.getItem(BEST) || 0;
+const circ = (x, y, r, c) => { g.beginPath(); g.arc(x, y, Math.max(0, r), 0, TAU); g.fillStyle = c; g.fill(); };
+const ell = (x, y, rx, ry, c, rot = 0) => { g.beginPath(); g.ellipse(x, y, Math.abs(rx), Math.abs(ry), rot, 0, TAU); g.fillStyle = c; g.fill(); };
+const rect = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+const poly = (p, c) => { g.beginPath(); p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fillStyle = c; g.fill(); };
+const line = (x1, y1, x2, y2, c, w = 1) => { g.strokeStyle = c; g.lineWidth = w; g.lineCap = "round"; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); };
+const lin = (x1, y1, x2, y2, s) => { const r = g.createLinearGradient(x1, y1, x2, y2); s.forEach(([o, c]) => r.addColorStop(o, c)); return r; };
+const rad = (x, y, r0, r1, s) => { const r = g.createRadialGradient(x, y, r0, x, y, r1); s.forEach(([o, c]) => r.addColorStop(o, c)); return r; };
+const glow = (x, y, r, c, a = 1) => { g.save(); g.globalCompositeOperation = "lighter"; g.globalAlpha = Math.max(0, Math.min(1, a)); g.fillStyle = rad(x, y, 0, r, [[0, c], [1, "rgba(0,0,0,0)"]]); g.fillRect(x - r, y - r, r * 2, r * 2); g.restore(); };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+let ac = null; const au = () => { if (!ac) try { ac = new AudioContext(); } catch (e) {} };
+function tone(f, d = .2, type = "sine", v = .05, delay = 0) { if (!ac) return; const t0 = ac.currentTime + delay, o = ac.createOscillator(), gn = ac.createGain(); o.type = type; o.frequency.value = f; gn.gain.setValueAtTime(0, t0); gn.gain.linearRampToValueAtTime(v, t0 + .01); gn.gain.exponentialRampToValueAtTime(.0001, t0 + d); o.connect(gn).connect(ac.destination); o.start(t0); o.stop(t0 + d + .05); }
+let pops = []; const pop = (x, y, s, c = "#fff", t = 1.2) => pops.push({ x, y, s, c, t });
+function drawPops(dt) { pops.forEach(p => { p.t -= dt; p.y -= 26 * dt; g.globalAlpha = clamp(p.t * 2, 0, 1); g.font = `900 19px ${SERIF}`; g.textAlign = "center"; g.textBaseline = "alphabetic"; g.strokeStyle = "rgba(0,0,0,.65)"; g.lineWidth = 4; g.strokeText(p.s, p.x, p.y); g.fillStyle = p.c; g.fillText(p.s, p.x, p.y); g.globalAlpha = 1; }); pops = pops.filter(p => p.t > 0); }
+function overlay(title, lines, prompt, tint = "rgba(15,6,4,.72)") { g.fillStyle = tint; g.fillRect(0, 0, W, H); g.textAlign = "center"; g.textBaseline = "alphabetic"; g.fillStyle = "#f3c969"; g.font = `900 44px ${SERIF}`; g.fillText(title, W / 2, 200); g.fillStyle = "#f5e8cc"; g.font = `500 20px Georgia, serif`; lines.forEach((l, i) => g.fillText(l, W / 2, 250 + i * 30)); g.fillStyle = "#fff"; g.font = `700 16px ${SERIF}`; g.fillText(prompt, W / 2, 350); }
+function saveBest(s) { const b = +localStorage.getItem(BEST) || 0; if (s > b) { localStorage.setItem(BEST, s); $("best").textContent = s; } }
+function hudSet(k, v) { const e = $(k); if (e) e.textContent = v; }
+function bar(x, y, w, h, f, c, label) { rect(x, y, w, h, "rgba(0,0,0,.5)"); rect(x, y, w * clamp(f, 0, 1), h, c); g.strokeStyle = "rgba(255,255,255,.35)"; g.lineWidth = 1; g.strokeRect(x + .5, y + .5, w - 1, h - 1); if (label) { g.fillStyle = "#fff"; g.font = `700 11px ${SERIF}`; g.textAlign = "left"; g.fillText(label, x, y - 5); } }
+const toXY = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height]; };
+function run(update, draw) { let last = performance.now(); const f = now => { const dt = clamp((now - last) / 1000, 0, .05); last = now; update(dt); draw(dt); requestAnimationFrame(f); }; requestAnimationFrame(f); }
+
+// shape clay pots on a spinning wheel to match the potter's order
+const CX = 330, BASE = 470, ROWS = 26, RH = 10;
+const SHAPES = [
+  ["GAGRI WATER POT", i => i < 3 ? 40 + i * 12 : i < 15 ? 76 + Math.sin((i - 3) / 12 * Math.PI) * 26 - (i > 12 ? (i - 12) * 6 : 0) : i < 20 ? 40 : 46 + (i - 20) * 4],
+  ["DHAU CURD BOWL", i => i < 2 ? 46 : i < 12 ? 50 + i * 6 : 0],
+  ["DIYO LAMP STAND", i => i < 3 ? 60 : i < 16 ? 22 : i < 19 ? 36 + (i - 16) * 14 : 0],
+  ["TALL VASE", i => i < 4 ? 44 + i * 6 : i < 12 ? 68 - (i - 4) * 3 : i < 22 ? 44 - (i - 12) * 1.6 + (i > 18 ? (i - 18) * 7 : 0) : 0],
+  ["MATKA STORE JAR", i => i < 18 ? 54 + Math.sin(i / 17 * Math.PI) * 34 : i < 21 ? 46 : 0],
+];
+let state = "ready", T = 0, clay, target, pot, time, score, hand = null, keyRow = 10, done = [], fireT = 0, last = 0, held = false;
+function reset() { pot = 0; score = 0; done = []; newPot(); hud(); }
+function newPot() { const s = SHAPES[(pot) % SHAPES.length]; target = Array.from({ length: ROWS }, (_, i) => Math.max(0, s[1](i))); clay = Array.from({ length: ROWS }, (_, i) => i < 22 ? 60 : 0); time = 24; fireT = 0; }
+function hud() { hudSet("score", score); hudSet("pot", Math.min(5, pot + 1) + "/5"); }
+function start() { reset(); state = "play"; }
+function match() { let e = 0, n = 0; for (let i = 0; i < ROWS; i++) { if (target[i] || clay[i] > 4) { e += Math.min(40, Math.abs(target[i] - clay[i])); n++; } } return Math.max(0, Math.round(100 - e / n * 3)); }
+function finish() { if (state !== "play") return; const m = match(); score += m * 10; last = m; done.push({ shape: clay.slice(), m }); state = "fire"; fireT = 0; tone(220, .6, "sawtooth", .03); hud(); }
+function work(x, y, dt) { const row = Math.floor((BASE - y) / RH); if (row < 0 || row >= ROWS) return; const want = clamp(Math.abs(x - CX), 0, 120);
+  for (let k = -2; k <= 2; k++) { const i = row + k; if (i < 0 || i >= ROWS) continue; const f = [.25, .6, 1, .6, .25][k + 2]; if (i > 0 && clay[i - 1] < 6 && want > 6) continue; clay[i] += (want - clay[i]) * Math.min(1, dt * 5 * f); if (clay[i] < 5 && want < 8) clay[i] = 0; } if (Math.random() < .3) tone(90 + Math.random() * 40, .05, "sine", .015); }
+function update(dt) { T += dt; if (state === "play") { time -= dt; if (hand && held) work(hand[0], hand[1], dt); if (keysDown.size) { if (keysDown.has("arrowup")) keyRow = Math.min(ROWS - 1, keyRow + dt * 10); if (keysDown.has("arrowdown")) keyRow = Math.max(0, keyRow - dt * 10); const r = Math.round(keyRow), y = BASE - r * RH - 5; let x = CX + clay[r]; if (keysDown.has("arrowleft")) x -= 30; if (keysDown.has("arrowright")) x += 30; if (keysDown.has("arrowleft") || keysDown.has("arrowright")) work(x, y, dt); hand = [CX + clay[r] + 10, y]; } if (time <= 0) finish(); }
+  if (state === "fire") { fireT += dt; if (fireT > 2.2) { pot++; if (pot >= 5) { state = "over"; saveBest(score); } else { newPot(); state = "play"; } hud(); } } }
+function potPath(arr, sx = 1) { g.beginPath(); g.moveTo(CX - arr[0] * sx, BASE); for (let i = 0; i < ROWS; i++) if (arr[i] > 0) g.lineTo(CX - arr[i] * sx, BASE - (i + 1) * RH); for (let i = ROWS - 1; i >= 0; i--) if (arr[i] > 0) g.lineTo(CX + arr[i] * sx, BASE - (i + 1) * RH); g.lineTo(CX + arr[0] * sx, BASE); g.closePath(); }
+function draw(dt) { g.fillStyle = lin(0, 0, 0, H, [[0, "#5b3a22"], [1, "#2e1a0e"]]); g.fillRect(0, 0, W, H);
+  for (let i = 0; i < 8; i++) { const x = 40 + i * 110; ell(x, 90, 26, 34, ["#b45309", "#9a3412", "#c2410c"][i % 3]); ell(x, 60, 14, 5, "#451a03"); } rect(0, 128, W, 10, "#2a1206");
+  ell(CX, BASE + 18, 150, 26, "#3b2414"); ell(CX, BASE + 6, 140, 20, "#6b4a2e"); ell(CX, BASE, 130, 16, "#8a6a4a");
+  for (let k = 0; k < 6; k++) { const a = T * 8 + k; ell(CX + Math.cos(a) * 100, BASE + Math.sin(a) * 10, 4, 2, "rgba(0,0,0,.3)"); }
+  // target ghost
+  g.setLineDash([6, 6]); potPath(target); g.strokeStyle = "rgba(253,230,138,.8)"; g.lineWidth = 2; g.stroke(); g.setLineDash([]);
+  // clay
+  const fired = state === "fire" ? clamp(fireT / 1.5, 0, 1) : 0; potPath(clay); g.fillStyle = fired ? `rgb(${170 + fired * 20},${100 - fired * 30},${60 - fired * 20})` : "#b9825a"; g.fill(); g.save(); potPath(clay); g.clip(); for (let i = 0; i < ROWS; i++) { const y = BASE - (i + 1) * RH; rect(CX - 140, y + ((T * 40 + i * 3) % RH), 280, 1.5, "rgba(255,255,255,.12)"); } g.fillStyle = lin(CX - 120, 0, CX + 120, 0, [[0, "rgba(0,0,0,.35)"], [.45, "rgba(255,255,255,.12)"], [1, "rgba(0,0,0,.4)"]]); g.fillRect(CX - 140, 0, 280, BASE); g.restore();
+  if (state === "fire") { for (let k = 0; k < 8; k++) flameP(CX - 100 + k * 28, BASE + 10, 26, T, k); glow(CX, BASE - 120, 200, "rgba(255,120,40,.5)", Math.sin(fireT * 2)); }
+  if (hand && state === "play") { const [x, y] = hand; ell(x + 12, y, 18, 12, "#e0aa80"); ell(x + 2, y - 2, 7, 5, "#c88a62"); ell(2 * CX - x - 12, y, 18, 12, "#e0aa80"); }
+  // order card
+  const s = SHAPES[pot % SHAPES.length]; g.fillStyle = "#fef3c7"; g.beginPath(); g.roundRect(610, 170, 240, 250, 12); g.fill(); g.fillStyle = "#7c2d12"; g.textAlign = "center"; g.font = `900 13px ${SERIF}`; g.fillText("ORDER", 730, 196); g.font = `900 17px ${SERIF}`; g.fillText(s[0], 730, 222);
+  g.save(); g.translate(730 - CX * .4, 400 - BASE * .4); g.scale(.4, .4); potPath(target); g.fillStyle = "#c2410c"; g.fill(); g.restore();
+  g.fillStyle = "#7c2d12"; g.font = `700 14px ${SERIF}`; g.fillText(`Match ${state === "play" ? match() : last}%`, 730, 410 - 0);
+  bar(610, 440, 240, 12, time / 24, time > 6 ? "#22c55e" : "#ef4444", "CLAY STAYS SOFT"); g.fillStyle = "#fde68a"; g.font = `700 12px ${SERIF}`; g.textAlign = "center"; g.fillText("Enter or the button fires it early", 730, 480);
+  rr3(660, 494, 140, 40, "#b91c1c"); g.fillStyle = "#fff"; g.font = `900 15px ${SERIF}`; g.fillText("FIRE IN KILN", 730, 519);
+  done.forEach((d, i) => { g.save(); g.translate(30 + i * 60 - CX * .15, 140 + 40 - BASE * .15 + 360); g.scale(.15, .15); potPath(d.shape); g.fillStyle = "#c2410c"; g.fill(); g.restore(); });
+  if (state === "fire") { g.fillStyle = "#fde047"; g.font = `900 34px ${SERIF}`; g.textAlign = "center"; g.fillText(`${last}% ${last > 85 ? "MASTERWORK!" : last > 65 ? "FINE POT" : "HMM, RUSTIC"}`, CX, 170); }
+  drawPops(dt);
+  if (state === "ready") overlay("CLAY WHEEL", ["Hold and drag on the spinning clay to shape it. Pull out to widen, push in to narrow.", "Match the dotted outline. Arrow keys work too. Five pots for the market."], "PRESS SPACE OR TAP TO START", "rgba(30,15,5,.6)");
+  if (state === "over") overlay("THE KILN COOLS", [`Score ${score}  ·  average ${Math.round(score / 50)}% match`], "PRESS SPACE OR TAP TO THROW AGAIN", "rgba(30,15,5,.6)"); }
+function rr3(x, y, w, h, c) { g.beginPath(); g.roundRect(x, y, w, h, 10); g.fillStyle = c; g.fill(); }
+function flameP(x, y, s, t, k) { const f = Math.sin(t * 13 + k * 7) * s * .25; poly([[x - s * .35, y], [x + s * .35, y], [x + f, y - s * 1.3]], "#ff8a1f"); poly([[x - s * .18, y], [x + s * .18, y], [x + f * .6, y - s * .75]], "#ffe59a"); }
+const keysDown = new Set();
+reset(); run(update, draw);
+addEventListener("keydown", e => { if (e.key === " " || e.key.startsWith("Arrow")) e.preventDefault(); au(); keysDown.add(e.key.toLowerCase()); if (e.key === " " && !e.repeat && state !== "play" && state !== "fire") start(); if (e.key === "Enter" && state === "play") finish(); });
+addEventListener("keyup", e => keysDown.delete(e.key.toLowerCase()));
+cv.addEventListener("pointerdown", e => { au(); const [x, y] = toXY(e); if (state === "ready" || state === "over") return start(); if (state === "play" && x > 660 && x < 800 && y > 494 && y < 534) return finish(); held = true; hand = [x, y]; });
+cv.addEventListener("pointermove", e => { hand = toXY(e); });
+["pointerup", "pointercancel"].forEach(ev => cv.addEventListener(ev, () => held = false));
+
+})();
+</script>
+</body>
+</html>

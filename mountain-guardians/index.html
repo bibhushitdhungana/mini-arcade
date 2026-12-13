@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mountain Guardians · Mini Arcade</title>
+<link rel="stylesheet" href="../arcade.css">
+</head>
+<body data-scene="valley">
+<main class="game">
+  <a class="back" href="../?from=mountain-guardians">← Back to the valley</a>
+  <h1>Mountain Guardians</h1>
+  <p class="sub">Captain Gurung's watch over the hill villages</p>
+  <div class="hud"><div><span>Best</span><b id="best">0</b></div></div>
+  <div class="frame"><canvas id="c" width="880" height="560"></canvas></div>
+  <p class="hint">Tap a stone pad to build a tower, tap a tower to upgrade it. Space starts the next wave. Progress saves on this device.</p>
+</main>
+<script src="../ambience.js"></script>
+<script>
+(() => {
+const GAME_ID = "mountain-guardians";
+const cv = document.getElementById("c"), g = cv.getContext("2d"), W = 880, H = 560, TAU = Math.PI * 2, SERIF = "Cinzel, Georgia, serif";
+const DPR = Math.min(2, devicePixelRatio || 1); cv.width = W * DPR; cv.height = H * DPR; g.scale(DPR, DPR);
+const $ = id => document.getElementById(id), BEST = "arcade-best-" + GAME_ID; $("best").textContent = localStorage.getItem(BEST) || 0;
+const circ = (x, y, r, c) => { g.beginPath(); g.arc(x, y, Math.max(0, r), 0, TAU); g.fillStyle = c; g.fill(); };
+const ell = (x, y, rx, ry, c, rot = 0) => { g.beginPath(); g.ellipse(x, y, Math.abs(rx), Math.abs(ry), rot, 0, TAU); g.fillStyle = c; g.fill(); };
+const rect = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+const poly = (p, c) => { g.beginPath(); p.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.fillStyle = c; g.fill(); };
+const line = (x1, y1, x2, y2, c, w = 1) => { g.strokeStyle = c; g.lineWidth = w; g.lineCap = "round"; g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); };
+const lin = (x1, y1, x2, y2, s) => { const r = g.createLinearGradient(x1, y1, x2, y2); s.forEach(([o, c]) => r.addColorStop(o, c)); return r; };
+const rad = (x, y, r0, r1, s) => { const r = g.createRadialGradient(x, y, r0, x, y, r1); s.forEach(([o, c]) => r.addColorStop(o, c)); return r; };
+const glow = (x, y, r, c, a = 1) => { g.save(); g.globalCompositeOperation = "lighter"; g.globalAlpha = Math.max(0, Math.min(1, a)); g.fillStyle = rad(x, y, 0, r, [[0, c], [1, "rgba(0,0,0,0)"]]); g.fillRect(x - r, y - r, r * 2, r * 2); g.restore(); };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+let ac = null; const au = () => { if (!ac) try { ac = new AudioContext(); } catch (e) {} };
+function tone(f, d = .2, type = "sine", v = .05, delay = 0) { if (!ac) return; const t0 = ac.currentTime + delay, o = ac.createOscillator(), gn = ac.createGain(); o.type = type; o.frequency.value = f; gn.gain.setValueAtTime(0, t0); gn.gain.linearRampToValueAtTime(v, t0 + .01); gn.gain.exponentialRampToValueAtTime(.0001, t0 + d); o.connect(gn).connect(ac.destination); o.start(t0); o.stop(t0 + d + .05); }
+let pops = []; const pop = (x, y, s, c = "#fff", t = 1.2) => pops.push({ x, y, s, c, t });
+function drawPops(dt) { pops.forEach(p => { p.t -= dt; p.y -= 26 * dt; g.globalAlpha = clamp(p.t * 2, 0, 1); g.font = `900 19px ${SERIF}`; g.textAlign = "center"; g.textBaseline = "alphabetic"; g.strokeStyle = "rgba(0,0,0,.65)"; g.lineWidth = 4; g.strokeText(p.s, p.x, p.y); g.fillStyle = p.c; g.fillText(p.s, p.x, p.y); g.globalAlpha = 1; }); pops = pops.filter(p => p.t > 0); }
+function overlay(title, lines, prompt, tint = "rgba(15,6,4,.72)") { g.fillStyle = tint; g.fillRect(0, 0, W, H); g.textAlign = "center"; g.textBaseline = "alphabetic"; g.fillStyle = "#f3c969"; g.font = `900 44px ${SERIF}`; g.fillText(title, W / 2, 200); g.fillStyle = "#f5e8cc"; g.font = `500 20px Georgia, serif`; lines.forEach((l, i) => g.fillText(l, W / 2, 250 + i * 30)); g.fillStyle = "#fff"; g.font = `700 16px ${SERIF}`; g.fillText(prompt, W / 2, 350); }
+function saveBest(s) { const b = +localStorage.getItem(BEST) || 0; if (s > b) { localStorage.setItem(BEST, s); $("best").textContent = s; } }
+function hudSet(k, v) { const e = $(k); if (e) e.textContent = v; }
+function bar(x, y, w, h, f, c, label) { rect(x, y, w, h, "rgba(0,0,0,.5)"); rect(x, y, w * clamp(f, 0, 1), h, c); g.strokeStyle = "rgba(255,255,255,.35)"; g.lineWidth = 1; g.strokeRect(x + .5, y + .5, w - 1, h - 1); if (label) { g.fillStyle = "#fff"; g.font = `700 11px ${SERIF}`; g.textAlign = "left"; g.fillText(label, x, y - 5); } }
+const toXY = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height]; };
+function run(update, draw) { let last = performance.now(); const f = now => { const dt = clamp((now - last) / 1000, 0, .05); last = now; update(dt); draw(dt); requestAnimationFrame(f); }; requestAnimationFrame(f); }
+
+// ---- game kit for the bigger games: buttons, saves, particles, music
+const rr = (x, y, w, h, r, fill, stroke, lw = 3) => { g.beginPath(); g.roundRect(x, y, w, h, r); if (fill) { g.fillStyle = fill; g.fill(); } if (stroke) { g.strokeStyle = stroke; g.lineWidth = lw; g.stroke(); } };
+const txt = (s, x, y, size = 18, c = "#fff", align = "center", weight = 900, stroke = "rgba(0,0,0,.55)") => { g.font = `${weight} ${size}px ${SERIF}`; g.textAlign = align; g.textBaseline = "middle"; if (stroke) { g.strokeStyle = stroke; g.lineWidth = Math.max(3, size / 5); g.lineJoin = "round"; g.strokeText(s, x, y); } g.fillStyle = c; g.fillText(s, x, y); };
+const ease = { out: t => 1 - Math.pow(1 - t, 3), back: t => 1 + 2.7 * Math.pow(t - 1, 3) + 1.7 * Math.pow(t - 1, 2), inOut: t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2 };
+let BTN = [], BTN_NEXT = [], pressed = null, PTR = { x: 0, y: 0, down: false };
+function button(x, y, w, h, label, on, o = {}) { const hot = PTR.x > x && PTR.x < x + w && PTR.y > y && PTR.y < y + h, dn = pressed && pressed.label === label && pressed.x === x && pressed.y === y && hot;
+  const c = o.color || "#f59e0b", dark = o.dark || "#9a3412", off = o.disabled; const py = dn ? 4 : 0;
+  rr(x, y + 6, w, h, 14, off ? "#555" : dark); rr(x, y + py, w, h, 14, off ? "#888" : c, "rgba(0,0,0,.35)", 2); rr(x + 5, y + py + 4, w - 10, h * .38, 9, "rgba(255,255,255,.25)");
+  if (hot && !off && !dn) rr(x - 2, y - 2, w + 4, h + 4, 16, null, "#fff", 2);
+  txt(label, x + w / 2, y + h / 2 + py + 1, o.size || 20, o.text || "#fff"); if (o.sub) txt(o.sub, x + w / 2, y + h - 10 + py, 11, "#fff7e0", "center", 700);
+  if (!off) BTN_NEXT.push({ x, y, w, h, label, on }); }
+function iconCoin(x, y, r = 10) { circ(x, y, r, "#b45309"); circ(x, y - 1, r * .86, "#facc15"); circ(x, y - 1, r * .5, "#fde68a"); rect(x - r * .18, y - r * .55, r * .36, r * 1.1, "#d97706"); }
+function iconStar(x, y, r, on = true) { g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr2 = i % 2 ? r * .45 : r; g.lineTo(x + Math.cos(a) * rr2, y + Math.sin(a) * rr2); } g.closePath(); g.fillStyle = on ? "#facc15" : "rgba(0,0,0,.35)"; g.fill(); g.strokeStyle = on ? "#b45309" : "rgba(255,255,255,.3)"; g.lineWidth = 2.5; g.stroke(); }
+function panel(x, y, w, h, title) { rr(x + 6, y + 10, w, h, 22, "rgba(0,0,0,.35)"); rr(x, y, w, h, 22, "#fff7e6", "#7c2d12", 5); rr(x + 10, y + 10, w - 20, h - 20, 16, null, "#f59e0b", 2); if (title) { rr(x + w / 2 - 150, y - 26, 300, 52, 16, "#b91c1c", "#7c2d12", 4); txt(title, x + w / 2, y, 24, "#fde68a"); } }
+// saves
+const SAVE_KEY = "arcade-save-" + GAME_ID;
+function loadSave(def) { try { return Object.assign(def, JSON.parse(localStorage.getItem(SAVE_KEY) || "{}")); } catch (e) { return def; } }
+function store() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) {} }
+// particles and shake
+let parts = [], shakeT = 0;
+function burst(x, y, n, c, sp = 200, o = {}) { for (let i = 0; i < n; i++) { const a = Math.random() * TAU, v = sp * (.3 + Math.random() * .7); parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - (o.up || 0), t: o.t || (.5 + Math.random() * .5), r: o.r || (2 + Math.random() * 4), c: Array.isArray(c) ? c[i % c.length] : c, g: o.g ?? 400, sq: o.sq }); } }
+function drawParts(dt) { parts.forEach(p => { p.t -= dt; p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; g.globalAlpha = clamp(p.t * 2, 0, 1); if (p.sq) { g.save(); g.translate(p.x, p.y); g.rotate(p.t * 9); rect(-p.r, -p.r / 2, p.r * 2, p.r, p.c); g.restore(); } else circ(p.x, p.y, p.r, p.c); }); g.globalAlpha = 1; parts = parts.filter(p => p.t > 0); }
+const shake = s => shakeT = Math.max(shakeT, s);
+// little music loop (pentatonic, can be muted)
+let musicOn = localStorage.getItem("arcade-music") !== "0", musicT = 0, musicStep = 0;
+function music(dt, notes, bpm = 100) { if (!musicOn || !ac) return; musicT -= dt; if (musicT > 0) return; musicT = 60 / bpm / 2; const n = notes[musicStep % notes.length]; if (n) tone(n, .28, "triangle", .018); if (musicStep % 4 === 0) tone(notes[0] / 2, .4, "sine", .025); musicStep++; }
+function musicBtn(x, y) { button(x, y, 44, 40, musicOn ? "♪" : "–", () => { musicOn = !musicOn; localStorage.setItem("arcade-music", musicOn ? "1" : "0"); }, { color: "#0ea5e9", dark: "#075985", size: 18 }); }
+// pointer plumbing: games define onDown/onMove/onUp(x, y) if they need raw input
+function hookPointer(onDown, onMove, onUp) {
+  cv.addEventListener("pointerdown", e => { au(); const [x, y] = toXY(e); PTR.x = x; PTR.y = y; PTR.down = true; pressed = BTN.slice().reverse().find(b => x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h) || null; if (pressed) { tone(660, .05, "square", .03); return; } onDown && onDown(x, y, e); });
+  cv.addEventListener("pointermove", e => { const [x, y] = toXY(e); PTR.x = x; PTR.y = y; onMove && onMove(x, y, e); });
+  const up = e => { const [x, y] = toXY(e); PTR.down = false; if (pressed) { const b = pressed; pressed = null; if (x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h) b.on(); return; } onUp && onUp(x, y, e); };
+  cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", () => { PTR.down = false; pressed = null; });
+}
+function runKit(update, draw) { run(dt => { update(dt); }, dt => { BTN_NEXT = []; g.save(); if (shakeT > 0) { shakeT -= dt; g.translate((Math.random() - .5) * shakeT * 30, (Math.random() - .5) * shakeT * 30); } draw(dt); g.restore(); BTN = BTN_NEXT; }); }
+
+// MOUNTAIN GUARDIANS: defend the hill villages from night spirits. 5 valleys, 10 waves each.
+const S = loadSave({ stars: [], bless: 0, perm: { gold: 0, power: 0, lives: 0 } });
+const MAPS = [
+  { name: "Rice Valley", path: [[-20, 120], [220, 120], [220, 400], [480, 400], [480, 160], [700, 160], [700, 460], [900, 460]], sky: ["#14532d", "#3f6212"] },
+  { name: "Gorkha Ridge", path: [[-20, 290], [160, 290], [160, 100], [360, 100], [360, 470], [560, 470], [560, 100], [760, 100], [760, 300], [900, 300]], sky: ["#3f6212", "#4d7c0f"] },
+  { name: "Village Heart", path: [[440, -20], [440, 110], [110, 110], [110, 470], [770, 470], [770, 180], [570, 180], [570, 340], [300, 340], [300, 250]], sky: ["#365314", "#166534"] },
+  { name: "Terrace Steps", path: [[-20, 80], [800, 80], [800, 205], [90, 205], [90, 330], [800, 330], [800, 470], [-20, 470]], sky: ["#4d7c0f", "#65a30d"] },
+  { name: "Snow Pass", path: [[-20, 500], [120, 500], [120, 70], [300, 70], [300, 490], [480, 490], [480, 70], [660, 70], [660, 490], [800, 490], [800, 280], [900, 280]], sky: ["#94a3b8", "#cbd5e1"] },
+];
+const TOW = [
+  { k: "khukuri", name: "Gurkha Camp", cost: 70, range: 115, rate: .55, dmg: 9, col: "#16a34a" },
+  { k: "bell", name: "Bell Tower", cost: 90, range: 95, rate: 1.6, dmg: 6, col: "#eab308", slow: .45 },
+  { k: "lamp", name: "Fire Lamp", cost: 110, range: 105, rate: 1.4, dmg: 22, col: "#f97316", splash: 46 },
+  { k: "drum", name: "Shaman Drum", cost: 140, range: 160, rate: 2.2, dmg: 46, col: "#a855f7" },
+];
+const FOES = {
+  bhoot: { hp: 40, sp: 46, gold: 6, col: "#e2e8f0", r: 13 }, kich: { hp: 28, sp: 84, gold: 7, col: "#f0abfc", r: 11 },
+  pret: { hp: 170, sp: 30, gold: 14, col: "#a3e635", r: 17 }, murk: { hp: 95, sp: 52, gold: 11, col: "#fca5a5", r: 14, noslow: 1 }, daitya: { hp: 1400, sp: 22, gold: 120, col: "#7f1d1d", r: 28, boss: 1 },
+};
+let scene = "title", T = 0, map, mi, path, segs, plen, pads, towers, foes, shots, rings, gold, lives, wave, waveOn, spawnQ, spawnT, menu, speed = 1, result, waveBonusT;
+function prep(m) { path = m.path; segs = []; plen = 0; for (let i = 1; i < path.length; i++) { const L = Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]); segs.push(L); plen += L; } }
+function posAt(d) { for (let i = 0; i < segs.length; i++) { if (d <= segs[i]) { const f = d / segs[i]; return [path[i][0] + (path[i + 1][0] - path[i][0]) * f, path[i][1] + (path[i + 1][1] - path[i][1]) * f]; } d -= segs[i]; } return path[path.length - 1]; }
+function distToPath(x, y) { let best = 1e9; for (let i = 1; i < path.length; i++) { const [ax, ay] = path[i - 1], [bx, by] = path[i], dx = bx - ax, dy = by - ay, t = clamp(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy), 0, 1); best = Math.min(best, Math.hypot(x - ax - dx * t, y - ay - dy * t)); } return best; }
+function makePads() { const out = []; for (let d = 60; d < plen; d += 46) { const [x, y] = posAt(d), [x2, y2] = posAt(d + 5), nx = -(y2 - y), ny = x2 - x, nl = Math.hypot(nx, ny) || 1;
+    for (const s of [-1, 1]) { const px = x + nx / nl * 58 * s, py = y + ny / nl * 58 * s; if (px < 30 || px > 850 || py < 70 || py > 535) continue; if (distToPath(px, py) < 46) continue; if (out.some(p => Math.hypot(p.x - px, p.y - py) < 92)) continue; out.push({ x: px, y: py }); } } return out; }
+function startMap(i) { mi = i; map = MAPS[i]; prep(map); pads = makePads(); towers = []; foes = []; shots = []; rings = []; gold = 220 + S.perm.gold * 60; lives = 20 + S.perm.lives * 5; wave = 0; waveOn = false; spawnQ = []; menu = null; speed = 1; waveBonusT = 0; scene = "play"; }
+function nextWave() { if (waveOn || wave >= 10) return; wave++; waveOn = true; const m = mi + 1, w = wave; let budget = 8 + w * 4 + m * 5; spawnQ = [];
+  const pool = ["bhoot"]; if (w >= 2) pool.push("kich"); if (w >= 4) pool.push("pret"); if (w >= 5 && m >= 2) pool.push("murk");
+  while (budget > 0) { const k = pool[Math.random() * pool.length | 0]; spawnQ.push(k); budget -= k === "pret" ? 4 : k === "murk" ? 3 : 1; }
+  if (w === 10) spawnQ.push(m >= 3 ? "daitya" : "pret", m >= 3 ? "pret" : "pret"); spawnT = .5; tone(196, .5, "sawtooth", .04); tone(147, .7, "sawtooth", .03, .2); pop(W / 2, 260, `WAVE ${w}`, "#fca5a5", 1.6); }
+const hpScale = () => 1 + (wave - 1) * .19 + mi * .38;
+function tStats(t) { const b = TOW[t.type], k = Math.pow(1.5, t.lv); return { range: b.range * (1 + t.lv * .12), rate: b.rate / (1 + t.lv * .18), dmg: b.dmg * k * (1 + S.perm.power * .12), slow: b.slow, splash: b.splash && b.splash * (1 + t.lv * .15) }; }
+const upCost = t => Math.round(TOW[t.type].cost * (.8 + t.lv * .5));
+function hurt(f, d) { if (f.dead) return; f.hp -= d; f.hit = .1; if (f.hp <= 0) { f.dead = true; gold += f.gold; burst(f.x, f.y, 14, [f.col, "#fff"], 160); pop(f.x, f.y - 14, "+" + f.gold, "#fde047", .8); tone(f.boss ? 80 : 300 + Math.random() * 200, .1, "triangle", .035); if (f.boss) shake(.6); } }
+function update(dt0) { T += dt0; music(dt0, [294, 0, 349, 392, 0, 440, 392, 0, 349, 0, 294, 0, 262, 294, 0, 0], 80);
+  if (scene !== "play") return; const dt = dt0 * speed;
+  if (waveOn) { spawnT -= dt; if (spawnT < 0 && spawnQ.length) { const k = spawnQ.shift(), b = FOES[k]; foes.push({ k, ...b, hp: b.hp * hpScale(), max: b.hp * hpScale(), d: 0, x: path[0][0], y: path[0][1], slowT: 0, hit: 0, wob: Math.random() * 6 }); spawnT = k === "daitya" ? 2 : .75; }
+    if (!spawnQ.length && !foes.length) { waveOn = false; gold += 30 + wave * 3; pop(W / 2, 260, `WAVE CLEARED  +${30 + wave * 3}`, "#86efac", 1.5); [523, 659, 784].forEach((n, k) => tone(n, .2, "triangle", .04, k * .08)); if (wave >= 10) return finish(true); } }
+  foes.forEach(f => { const sp = f.sp * (f.slowT > 0 && !f.noslow ? .55 : 1); f.slowT -= dt; f.hit -= dt; f.d += sp * dt; [f.x, f.y] = posAt(f.d); if (f.d >= plen) { f.dead = true; f.leak = true; lives -= f.boss ? 10 : 1; shake(.3); tone(110, .3, "square", .05); } });
+  foes = foes.filter(f => !f.dead); if (lives <= 0) return finish(false);
+  towers.forEach(t => { const s = tStats(t), b = TOW[t.type]; t.cd -= dt; t.anim = Math.max(0, (t.anim || 0) - dt * 3); if (t.cd > 0) return;
+    const inR = foes.filter(f => Math.hypot(f.x - t.x, f.y - t.y) < s.range); if (!inR.length) return; t.cd = s.rate; t.anim = 1;
+    if (b.k === "bell") { rings.push({ x: t.x, y: t.y, r: 10, max: s.range, c: "#fde047" }); inR.forEach(f => { hurt(f, s.dmg); f.slowT = 1.6; }); tone(880, .4, "sine", .02); return; }
+    const tgt = b.k === "drum" ? inR.reduce((a, f) => f.hp > a.hp ? f : a) : inR.reduce((a, f) => f.d > a.d ? f : a);
+    shots.push({ k: b.k, x: t.x, y: t.y - 18, sx: t.x, sy: t.y - 18, tg: tgt, dmg: s.dmg, splash: s.splash, t: 0, sp: b.k === "lamp" ? 1.4 : b.k === "drum" ? 3 : 4 }); tone(b.k === "drum" ? 90 : b.k === "lamp" ? 220 : 900, .06, b.k === "drum" ? "sine" : "square", .02); });
+  shots.forEach(s => { s.t += dt * s.sp; const tx = s.tg.x, ty = s.tg.y; const e = Math.min(1, s.t); s.x = s.sx + (tx - s.sx) * e; s.y = s.sy + (ty - s.sy) * e - (s.k === "lamp" ? Math.sin(e * Math.PI) * 60 : 0);
+    if (e >= 1) { s.done = true; if (s.splash) { foes.forEach(f => { if (Math.hypot(f.x - tx, f.y - ty) < s.splash) hurt(f, s.dmg); }); burst(tx, ty, 16, ["#f97316", "#facc15", "#fff"], 180); rings.push({ x: tx, y: ty, r: 4, max: s.splash, c: "#f97316" }); } else hurt(s.tg, s.dmg); if (s.k === "drum") rings.push({ x: tx, y: ty, r: 4, max: 30, c: "#c084fc" }); } });
+  shots = shots.filter(s => !s.done); rings.forEach(r => r.r += 220 * dt); rings = rings.filter(r => r.r < r.max); }
+function finish(win) { const st = win ? (lives >= 18 + S.perm.lives * 5 ? 3 : lives >= 10 ? 2 : 1) : 0; const old = S.stars[mi] || 0; if (st > old) { S.bless += st - old; S.stars[mi] = st; } store(); saveBest(S.stars.reduce((a, b) => a + (b || 0), 0) * 100 + (win ? lives : 0));
+  result = { win, st }; scene = "result"; if (win) [523, 659, 784, 1046].forEach((n, k) => tone(n, .3, "triangle", .05, k * .1)); else tone(130, .7, "sawtooth", .04); }
+// -------------- drawing
+function ground() { const [a, b] = map.sky; g.fillStyle = lin(0, 0, 0, H, [[0, a], [1, b]]); g.fillRect(0, 0, W, H);
+  const snow = mi === 4; for (let i = 0; i < 40; i++) { const x = (i * 197) % W, y = (i * 131) % H; if (distToPath(x, y) < 40) continue; if (i % 3 === 0) { rect(x - 2, y, 4, 10, "#5b3a1a"); poly([[x - 12, y + 2], [x, y - 22], [x + 12, y + 2]], snow ? "#e2e8f0" : "#166534"); } else ell(x, y, 10, 4, snow ? "rgba(255,255,255,.5)" : "rgba(255,255,255,.08)"); }
+  g.lineJoin = "round"; g.lineCap = "round"; for (const [w, c] of [[50, "#6b4423"], [40, snow ? "#e7e5e4" : "#c2a46a"]]) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); path.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); }
+  g.setLineDash([4, 18]); g.strokeStyle = "rgba(90,60,30,.35)"; g.lineWidth = 4; g.beginPath(); path.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke(); g.setLineDash([]);
+  const [ex, ey] = path[path.length - 1]; const vx = clamp(ex, 50, 830), vy = clamp(ey, 60, 520);
+  for (let i = 0; i < 3; i++) { const hx = vx - 30 + i * 30, hy = vy - 10 + (i % 2) * 14; rect(hx - 12, hy - 10, 24, 18, "#f5e6c8"); rect(hx - 12, hy - 2, 24, 6, "#b45309"); poly([[hx - 16, hy - 10], [hx, hy - 24], [hx + 16, hy - 10]], "#7c2d12"); }
+  const [sx, sy] = path[0]; glow(clamp(sx, 0, W), clamp(sy, 0, H), 70, "rgba(120,60,200,.7)", .7 + Math.sin(T * 3) * .2); }
+function towerDraw(t) { const b = TOW[t.type], x = t.x, y = t.y, a = t.anim || 0; ell(x, y + 14, 24, 8, "rgba(0,0,0,.3)");
+  rr(x - 22, y - 6, 44, 22, 6, "#78716c", "#292524", 2);
+  if (b.k === "khukuri") { rr(x - 16, y - 30, 32, 26, 4, "#166534"); poly([[x - 20, y - 30], [x, y - 44], [x + 20, y - 30]], "#14532d"); circ(x, y - 18, 7, "#e0aa80"); rect(x - 7, y - 28, 14, 5, "#111"); line(x + 6, y - 16, x + 14 + a * 6, y - 24, "#cbd5e1", 3); }
+  if (b.k === "bell") { rect(x - 14, y - 40, 4, 36, "#7c2d12"); rect(x + 10, y - 40, 4, 36, "#7c2d12"); rect(x - 18, y - 44, 36, 6, "#451a03"); g.save(); g.translate(x, y - 38); g.rotate(Math.sin(T * 20) * a * .5); poly([[-6, 0], [6, 0], [12, 20], [-12, 20]], "#eab308"); circ(0, 20, 3, "#78350f"); g.restore(); }
+  if (b.k === "lamp") { rect(x - 5, y - 34, 10, 30, "#a8a29e"); ell(x, y - 36, 14, 6, "#d97706"); flame(x, y - 38, 14 + a * 8, T, x); glow(x, y - 44, 40, "rgba(255,150,40,.6)"); }
+  if (b.k === "drum") { ell(x, y - 18, 18, 14, "#7e22ce"); ell(x, y - 22, 18, 8, "#f5e6c8"); line(x + 14, y - 34, x + 22, y - 48 + a * 10, "#78350f", 3); circ(x - 10, y - 38, 8, "#e0aa80"); for (let k = 0; k < 4; k++) line(x - 18 + k * 5, y - 46, x - 20 + k * 6, y - 56, "#fff", 2); }
+  for (let k = 0; k < t.lv; k++) iconStar(x - 12 + k * 12, y + 22, 5); }
+function foeDraw(f) { const x = f.x, y = f.y + Math.sin(T * 6 + f.wob) * 3, r = f.r; ell(x, f.y + r, r, r * .35, "rgba(0,0,0,.25)"); g.globalAlpha = f.k === "bhoot" ? .85 : 1;
+  if (f.k === "bhoot" || f.k === "kich") { g.beginPath(); g.arc(x, y - 4, r, Math.PI, 0); for (let i = 0; i <= 4; i++) g.lineTo(x + r - i * r / 2, y + r * .7 + (i % 2 ? -5 : 0)); g.closePath(); g.fillStyle = f.hit > 0 ? "#fff" : f.col; g.fill(); if (f.k === "kich") { for (let k = 0; k < 4; k++) line(x - 8 + k * 5, y - r, x - 10 + k * 6, y - r - 12, "#111", 2); } }
+  else if (f.k === "pret") { circ(x, y, r, f.hit > 0 ? "#fff" : f.col); circ(x, y - r * .3, r * .55, "#65a30d"); rect(x - 2, y - r - 8, 4, 10, "#3f6212"); }
+  else if (f.k === "murk") { rr(x - r * .7, y - r, r * 1.4, r * 2, 6, f.hit > 0 ? "#fff" : f.col); rect(x - 4, y - r - 3, 8, 4, "#7f1d1d"); }
+  else { circ(x, y, r, f.hit > 0 ? "#fff" : f.col); poly([[x - r * .7, y - r * .6], [x - r, y - r * 1.5], [x - r * .3, y - r * .9]], "#facc15"); poly([[x + r * .7, y - r * .6], [x + r, y - r * 1.5], [x + r * .3, y - r * .9]], "#facc15"); rect(x - r * .5, y + r * .2, r, 5, "#fff"); }
+  g.globalAlpha = 1; if (f.k !== "murk") { circ(x - r * .35, y - r * .2, r * .18, "#111"); circ(x + r * .35, y - r * .2, r * .18, "#111"); circ(x - r * .35, y - r * .25, r * .08, "#f00"); circ(x + r * .35, y - r * .25, r * .08, "#f00"); }
+  if (f.slowT > 0 && !f.noslow) circ(x, y - r - 6, 4, "#fde047"); bar(x - 16, y - r - 16, 32, 5, f.hp / f.max, f.boss ? "#ef4444" : "#4ade80"); }
+function draw(dt) {
+  if (scene === "play") { ground();
+    pads.forEach(p => { if (towers.some(t => t.pad === p)) return; ell(p.x, p.y + 4, 22, 9, "rgba(0,0,0,.25)"); ell(p.x, p.y, 22, 9, "#a8a29e"); ell(p.x, p.y - 2, 17, 6, "#d6d3d1"); txt("+", p.x, p.y - 2, 14, "#57534e", "center", 900, null); });
+    const ord = [...towers.map(t => [t.y, () => towerDraw(t)]), ...foes.map(f => [f.y, () => foeDraw(f)])].sort((a, b) => a[0] - b[0]); ord.forEach(o => o[1]());
+    shots.forEach(s => { if (s.k === "khukuri") { g.save(); g.translate(s.x, s.y); g.rotate(T * 30); poly([[-7, -2], [7, -4], [5, 3]], "#e2e8f0"); g.restore(); } else if (s.k === "lamp") { circ(s.x, s.y, 7, "#f97316"); glow(s.x, s.y, 22, "rgba(255,180,60,.8)"); } else { circ(s.x, s.y, 6, "#c084fc"); glow(s.x, s.y, 20, "rgba(200,130,255,.8)"); } });
+    rings.forEach(r => { g.strokeStyle = r.c; g.globalAlpha = 1 - r.r / r.max; g.lineWidth = 4; g.beginPath(); g.arc(r.x, r.y, r.r, 0, TAU); g.stroke(); g.globalAlpha = 1; });
+    // HUD
+    rr(10, 8, 420, 40, 14, "rgba(0,0,0,.6)"); txt("♥ " + lives, 50, 28, 18, "#f87171"); iconCoin(110, 28, 11); txt(String(gold), 128, 28, 18, "#fde68a", "left"); txt(`WAVE ${wave}/10`, 270, 28, 17, "#fff"); txt(map.name.toUpperCase(), 380, 28, 11, "#d9f99d");
+    button(700, 8, 80, 40, speed === 1 ? "▶ x1" : "▶▶ x2", () => speed = speed === 1 ? 2 : 1, { color: "#0ea5e9", dark: "#075985", size: 14 }); button(790, 8, 80, 40, "MENU", () => scene = "maps", { color: "#78716c", dark: "#44403c", size: 14 });
+    if (!waveOn && wave < 10) button(W / 2 - 110, 496, 220, 52, wave ? "NEXT WAVE ▶" : "START ▶", nextWave, { color: "#dc2626", dark: "#7f1d1d", size: 18 });
+    if (menu) { const p = menu.pad, t = menu.tower; if (t) { const s = tStats(t); g.strokeStyle = "rgba(255,255,255,.6)"; g.lineWidth = 2; g.setLineDash([6, 6]); g.beginPath(); g.arc(t.x, t.y, s.range, 0, TAU); g.stroke(); g.setLineDash([]);
+        const bx = clamp(t.x - 120, 10, W - 250), by = t.y > 300 ? t.y - 150 : t.y + 40; rr(bx, by, 240, 110, 14, "rgba(20,10,5,.88)", "#facc15", 2); txt(`${TOW[t.type].name}  Lv ${t.lv + 1}`, bx + 120, by + 20, 14, "#fde68a");
+        button(bx + 12, by + 42, 120, 56, t.lv >= 3 ? "MAX" : "UPGRADE", () => { const c = upCost(t); if (t.lv < 3 && gold >= c) { gold -= c; t.lv++; t.spent += c; burst(t.x, t.y - 20, 20, ["#facc15", "#fff"], 160); tone(784, .2, "triangle", .05); menu = null; } }, { color: t.lv < 3 && gold >= upCost(t) ? "#16a34a" : "#78716c", dark: "#14532d", size: 15, sub: t.lv < 3 ? upCost(t) + " ◉" : "", disabled: t.lv >= 3 });
+        button(bx + 142, by + 42, 86, 56, "SELL", () => { gold += Math.round(t.spent * .6); towers = towers.filter(x => x !== t); menu = null; tone(300, .1, "square", .04); }, { color: "#dc2626", dark: "#7f1d1d", size: 15, sub: Math.round(t.spent * .6) + " ◉" }); }
+      else { TOW.forEach((b, i) => { const a = -Math.PI / 2 + (i - 1.5) * .9, r = 78, x = clamp(p.x + Math.cos(a) * r, 50, W - 50), y = clamp(p.y + Math.sin(a) * r * (p.y < 160 ? -1 : 1), 80, H - 40), ok = gold >= b.cost;
+        button(x - 42, y - 30, 84, 62, b.name.split(" ")[1] || b.name, () => { if (gold < b.cost) return; gold -= b.cost; towers.push({ type: i, x: p.x, y: p.y, pad: p, lv: 0, cd: 0, spent: b.cost }); burst(p.x, p.y, 16, "#d6d3d1", 120); tone(523, .15, "triangle", .05); menu = null; }, { color: ok ? b.col : "#78716c", dark: "#292524", size: 13, sub: b.cost + " ◉" }); }); } }
+    drawParts(dt); drawPops(dt); return; }
+  map = map || MAPS[0]; if (!path) prep(map); ground(); g.fillStyle = "rgba(10,20,10,.6)"; g.fillRect(0, 0, W, H);
+  if (scene === "title") { const b = 1 + Math.sin(T * 2) * .02; g.save(); g.translate(W / 2, 140); g.scale(b, b); txt("MOUNTAIN GUARDIANS", 0, 0, 54, "#fde68a"); g.restore(); txt("The night spirits are coming down the trail", W / 2, 195, 18, "#fff7e0", "center", 600);
+    ["bhoot", "kich", "pret", "murk", "daitya"].forEach((k, i) => foeDraw({ ...FOES[k], k, x: W / 2 - 200 + i * 100, y: 262, hp: 1, max: 1, wob: i, hit: 0, slowT: 0 }));
+    button(W / 2 - 120, 320, 240, 64, "DEFEND", () => scene = "maps", { color: "#dc2626", dark: "#7f1d1d", size: 26 }); button(W / 2 - 120, 400, 240, 54, "BLESSINGS", () => scene = "perm", { color: "#7c3aed", dark: "#4c1d95" }); musicBtn(W - 60, 10); }
+  if (scene === "maps") { txt("CHOOSE A VALLEY", W / 2, 50, 30, "#fde68a"); MAPS.forEach((m, i) => { const x = 60 + (i % 3) * 260, y = 100 + Math.floor(i / 3) * 200, open = i === 0 || (S.stars[i - 1] || 0) > 0;
+      button(x, y, 240, 150, open ? m.name : "🔒 LOCKED", () => startMap(i), { color: open ? (i === 4 ? "#64748b" : "#15803d") : "#57534e", dark: "#1c1917", size: 20, disabled: !open }); for (let s = 0; s < 3; s++) iconStar(x + 90 + s * 30, y + 178, 11, s < (S.stars[i] || 0)); });
+    button(600, 300, 240, 150, "BLESSINGS", () => scene = "perm", { color: "#7c3aed", dark: "#4c1d95", size: 22, sub: S.bless + " to spend" }); button(30, 500, 120, 46, "◀ BACK", () => scene = "title", { color: "#78716c", dark: "#44403c", size: 15 }); }
+  if (scene === "perm") { panel(120, 70, 640, 420, "BLESSINGS"); txt(`You have ${S.bless} blessings (earned from stars)`, W / 2, 130, 17, "#7c2d12", "center", 800, null);
+    [["gold", "Village Gold", "+60 starting gold"], ["power", "Sharp Khukuri", "+12% damage for all towers"], ["lives", "Strong Walls", "+5 lives"]].forEach(([k, n, d], i) => { const y = 170 + i * 92, lv = S.perm[k], c = lv + 1;
+      rr(160, y, 560, 78, 14, "#fde7c7", "#c2410c", 2); txt(n, 180, y + 24, 19, "#7c2d12", "left", 900, null); txt(d, 180, y + 52, 13, "#9a3412", "left", 600, null); for (let j = 0; j < 3; j++) rr(420 + j * 22, y + 32, 16, 14, 3, j < lv ? "#16a34a" : "rgba(0,0,0,.15)");
+      button(560, y + 14, 140, 50, lv >= 3 ? "MAX" : `${c} ✦`, () => { if (lv < 3 && S.bless >= c) { S.bless -= c; S.perm[k]++; store(); tone(880, .3, "triangle", .05); burst(630, y + 40, 20, ["#c084fc", "#fff"], 200); } }, { disabled: lv >= 3, color: S.bless >= c ? "#7c3aed" : "#a8a29e", dark: "#4c1d95", size: 18 }); });
+    button(150, 470, 130, 50, "◀ BACK", () => scene = "maps", { color: "#78716c", dark: "#44403c", size: 16 }); }
+  if (scene === "result") { panel(200, 110, 480, 340, result.win ? "VILLAGE SAVED!" : "THE VILLAGE FELL"); if (result.win) for (let s = 0; s < 3; s++) iconStar(350 + s * 90, 190 - (s === 1 ? 14 : 0), 34, s < result.st);
+    txt(result.win ? `${lives} lives left · stars earn blessings` : `You held ${wave - 1} waves. Try other towers!`, W / 2, 275, 17, "#7c2d12", "center", 800, null);
+    button(230, 370, 130, 54, "VALLEYS", () => scene = "maps", { color: "#78716c", dark: "#44403c", size: 17 }); button(375, 370, 130, 54, "RETRY", () => startMap(mi), { color: "#f59e0b", dark: "#9a3412" }); button(520, 370, 130, 54, "BLESS", () => scene = "perm", { color: "#7c3aed", dark: "#4c1d95" }); }
+  drawParts(dt); drawPops(dt); }
+function flame(x, y, s, t, k) { const f = Math.sin(t * 13 + k * 7) * s * .25; poly([[x - s * .35, y], [x + s * .35, y], [x + f, y - s * 1.3]], "#ff8a1f"); poly([[x - s * .18, y], [x + s * .18, y], [x + f * .6, y - s * .75]], "#ffe59a"); }
+hookPointer((x, y) => { if (scene !== "play") return; const t = towers.find(t => Math.hypot(t.x - x, t.y - y) < 26); if (t) { menu = { tower: t }; return; } const p = pads.find(p => Math.hypot(p.x - x, p.y - y) < 26 && !towers.some(t => t.pad === p)); menu = p ? { pad: p } : null; });
+addEventListener("keydown", e => { au(); if (e.key === " ") { e.preventDefault(); if (scene === "play") nextWave(); else if (scene === "title") scene = "maps"; } });
+window.__dbg = { pads: () => pads.map(p => [p.x, p.y]), st: () => ({ gold, lives, wave, towers: towers.length, foes: foes.length }) };
+runKit(update, draw);
+
+})();
+</script>
+</body>
+</html>

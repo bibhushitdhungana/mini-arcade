@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
 <title>Mini Arcade · The Old Valley</title>
-<meta name="description" content="Explore a cartoon 3D Nepali valley of hills, rivers and temples, and step into fifteen original arcade games. By Bibhushit Dhungana.">
+<meta name="description" content="Explore a cartoon 3D Nepali valley of hills, rivers and temples, and step into twenty-five original games. By Bibhushit Dhungana.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
 <style>
@@ -62,15 +62,36 @@
   #loading, #fallback { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 16px; background: #120a08; z-index: 20; text-align: center; padding: 20px; }
   #loading b { font-size: 14px; color: #f3c969; } #loading span { font-size: 8px; color: #d6b47a; animation: blink 1s steps(2) infinite; }
   #fallback { display: none; } #fallback p { font-size: 9px; line-height: 2; color: #f3e3c0; max-width: 560px; } #fallback a { color: #f3c969; font-size: 9px; line-height: 2.2; }
+  .label.big { box-shadow: inset 0 0 0 2px #facc15, 0 0 0 2px #000, 0 0 14px rgba(250,204,21,.7), 4px 4px 0 rgba(0,0,0,.5); }
+  .label.big::after { content: "★ BIG GAME"; position: absolute; top: -12px; right: -14px; font-size: 7px; background: #facc15; color: #2a160c; padding: 3px 4px; border: 2px solid #000; }
+  .label.big.hot { box-shadow: inset 0 0 0 2px #fff, 0 0 0 3px #f3c969, 0 0 18px rgba(250,204,21,.9); }
+  #prompt { position: fixed; left: 50%; bottom: 26px; transform: translate(-50%, 160%); transition: transform .2s steps(4); padding: 14px 18px 12px; font-size: 10px; color: #fff7e0; z-index: 5; pointer-events: auto; cursor: pointer; max-width: min(640px, calc(100vw - 24px)); line-height: 1.9; }
+  #prompt.on { transform: translate(-50%, 0); } #prompt b { color: #2a160c; background: #f3c969; padding: 4px 6px; margin-right: 10px; font-weight: normal; border: 2px solid #1a0e08; }
+  #prompt.talk { cursor: default; } #prompt.talk b { display: block; width: max-content; margin-bottom: 8px; }
+  #toast { position: fixed; left: 50%; top: 18px; transform: translate(-50%, -200%); transition: transform .3s steps(5); z-index: 7; padding: 12px 16px; font-size: 9px; color: #2a160c; background: #f3c969; border: 3px solid #1a0e08; box-shadow: 4px 4px 0 #000; pointer-events: none; max-width: calc(100vw - 340px); text-align: center; line-height: 1.8; }
+  #toast.on { transform: translate(-50%, 0); }
+  #blessHud { position: fixed; left: 14px; top: 98px; padding: 9px 12px; font-size: 8px; color: #f3c969; z-index: 4; pointer-events: none; }
+  #nightBtn { position: fixed; right: 14px; top: 244px; z-index: 4; } #jBtn { position: fixed; right: 14px; top: 292px; z-index: 4; }
+  @media (hover: none), (pointer: coarse) { #nightBtn { top: 198px; } #jBtn { top: 246px; } #prompt { bottom: 170px; } #blessHud { top: 70px; } }
+  #journal { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(10,5,2,.7); z-index: 9; } #journal.on { display: flex; }
+  #journal .panel { width: min(620px, calc(100vw - 20px)); padding: 20px; } #journal h2 { font-size: 13px; font-weight: normal; color: #f3c969; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; }
+  #journal .jl div { font-size: 9px; line-height: 2.4; color: #a8a29e; } #journal .jl div.done { color: #fde68a; } #journal p { font-size: 7px; color: #d6b47a; margin-top: 12px; line-height: 1.8; }
+  .float { position: absolute; left: 0; top: 0; font-size: 10px; text-shadow: 2px 2px 0 #000; white-space: nowrap; pointer-events: none; }
 </style>
 </head>
 <body>
 <canvas id="world"></canvas>
 <div id="ui"></div>
-<div id="hudTop"><div id="title" class="px"><h1>MINI ARCADE</h1><p>THE OLD VALLEY · 15 GAMES</p></div></div>
+<div id="hudTop"><div id="title" class="px"><h1>MINI ARCADE</h1><p>THE OLD VALLEY · 25 GAMES</p></div></div>
 <div id="miniWrap" class="px"><canvas id="mini" width="200" height="200"></canvas></div>
 <button id="mapBtn" class="btn">MAP [M]</button>
-<div id="help">WASD / ARROWS: WALK · DRAG: TURN CAMERA · WHEEL: ZOOM<br>ENTER: PLAY · M: MAP &amp; FAST TRAVEL · CLICK A SIGN TO TRAVEL</div>
+<button id="nightBtn" class="btn">☾ NIGHT [N]</button>
+<button id="jBtn" class="btn">JOURNAL [J]</button>
+<div id="blessHud" class="px">BLESSINGS 0/12</div>
+<div id="prompt" class="px"></div>
+<div id="toast"></div>
+<div id="journal"><div class="panel px"><h2>VALLEY JOURNAL <button class="btn close">X</button></h2><div class="jl"></div><p>Walk up to bells, wheels, lamps, animals and people around the valley and press E (or GO) to interact. Each first time earns a blessing.</p></div></div>
+<div id="help">WASD / ARROWS: WALK · DRAG: TURN CAMERA · WHEEL: ZOOM<br>E / ENTER: PLAY OR INTERACT · M: MAP · N: NIGHT · J: JOURNAL</div>
 <div id="dialog" class="px"><span class="who"></span><div class="text"></div><div class="row"><div><span class="game"></span><span class="best"></span></div><button>PLAY <span class="blink">▶</span> ENTER</button></div></div>
 <div id="map"><div class="panel px"><h2>FAST TRAVEL <button class="btn close">X</button></h2><div class="list"></div></div></div>
 <div id="stick"><i></i></div>
@@ -80,7 +101,7 @@
 <div id="loading"><b>THE OLD VALLEY</b><span>BUILDING THE WORLD...</span></div>
 <div id="fallback"><b style="color:#f3c969">THE 3D WORLD COULD NOT START</b><p>Your browser or device can't run the 3D town. You can still play every game from here, or use the classic 2D town.</p><div id="links"></div></div>
 <script>
-  const GAMES = [["sand-mandala","Sand Mandala"],["momo-steam","Momo Steam"],["changa-chet","Changa Chet"],["bell-guardian","Bell Guardian"],["royal-mint","Royal Mint"],["ratha-rush","Ratha Rush"],["lantern-tree","Lantern Tree"],["thermal-rider","Thermal Rider"],["terrace-flow","Terrace Flow"],["two-leaves","Two Leaves"],["wheel-walker","Wheel Walker"],["ghat-ferry","Ghat Ferry"],["honey-hunter","Honey Hunter"],["yak-roundup","Yak Round-up"],["echo-peak","Echo Peak"]];
+  const GAMES = [["sand-mandala","Sand Mandala"],["momo-steam","Momo Steam"],["changa-chet","Changa Chet"],["bell-guardian","Bell Guardian"],["royal-mint","Royal Mint"],["ratha-rush","Ratha Rush"],["lantern-tree","Lantern Tree"],["thermal-rider","Thermal Rider"],["terrace-flow","Terrace Flow"],["two-leaves","Two Leaves"],["wheel-walker","Wheel Walker"],["ghat-ferry","Ghat Ferry"],["honey-hunter","Honey Hunter"],["yak-roundup","Yak Round-up"],["echo-peak","Echo Peak"],["dhau-stack","Juju Dhau"],["ping-swing","Linge Ping"],["clay-wheel","Clay Wheel"],["dhaka-loom","Dhaka Loom"],["safari-snap","Jungle Snap"],["chiya-pasal","Chiya Pasal"],["thangka-tiles","Thangka Tiles"],["mountain-guardians","Mountain Guardians"],["summit-fever","Summit Fever"],["tempo-rush","Tempo Rush"]];
   function fallback(err) { console.error(err); const f = document.getElementById("fallback"); if (f.style.display === "flex") return; f.style.display = "flex"; document.getElementById("links").innerHTML = '<a href="classic.html">» CLASSIC 2D TOWN</a><br>' + GAMES.map(([id, n]) => `<a href="${id}/">» ${n.toUpperCase()}</a>`).join("<br>"); }
   window.addEventListener("error", e => { if (document.getElementById("loading")) fallback(e.error || e.message); });
   window.addEventListener("unhandledrejection", e => { if (document.getElementById("loading")) fallback(e.reason); });
